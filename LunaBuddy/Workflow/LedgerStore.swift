@@ -45,22 +45,25 @@ final class LedgerStore: @unchecked Sendable {
         }
     }
 
-    func batch(_ id: UUID) throws -> ImportBatch {
-        guard let batch = snapshot().active, batch.id == id else { throw WorkflowError.invalidState }
+    func batch(_ id: UUID, includingClosed: Bool = false) throws -> ImportBatch {
+        guard let batch = snapshot().batches.first(where: { $0.id == id && (includingClosed || !$0.closed) }) else {
+            throw WorkflowError.invalidState
+        }
         return batch
     }
 
-    func changeBatch(_ id: UUID, _ change: (inout ImportBatch) throws -> Void) throws {
+    func changeBatch(_ id: UUID, includingClosed: Bool = false, _ change: (inout ImportBatch) throws -> Void) throws {
         try update { value in
-            guard let index = value.batches.firstIndex(where: { $0.id == id && !$0.closed }) else {
+            guard let index = value.batches.firstIndex(where: { $0.id == id && (includingClosed || !$0.closed) }) else {
                 throw WorkflowError.invalidState
             }
             try change(&value.batches[index])
         }
     }
 
-    func changeItem(_ batch: UUID, _ id: UUID, _ change: (inout BatchItem) throws -> Void) throws {
-        try changeBatch(batch) { batch in
+    func changeItem(_ batch: UUID, _ id: UUID, includingClosed: Bool = false,
+                    _ change: (inout BatchItem) throws -> Void) throws {
+        try changeBatch(batch, includingClosed: includingClosed) { batch in
             guard let index = batch.items.firstIndex(where: { $0.id == id }) else { throw WorkflowError.invalidState }
             try change(&batch.items[index])
         }
@@ -81,8 +84,15 @@ final class LedgerStore: @unchecked Sendable {
             .appendingPathComponent(name, isDirectory: false)
     }
 
-    func removeStage(_ batch: UUID) throws {
-        do { try FileManager.default.removeItem(at: stagedDirectory(batch)) }
+    func videoSnapshot(_ batch: UUID) -> URL {
+        stagedDirectory(batch).appendingPathComponent(".video-source.mp4")
+    }
+
+    func removeVideoSnapshot(_ batch: UUID) throws { try Self.removeIfPresent(videoSnapshot(batch)) }
+    func removeStage(_ batch: UUID) throws { try Self.removeIfPresent(stagedDirectory(batch)) }
+
+    private static func removeIfPresent(_ url: URL) throws {
+        do { try FileManager.default.removeItem(at: url) }
         catch let error as CocoaError where error.code == .fileNoSuchFile { }
     }
 
@@ -104,9 +114,9 @@ final class LedgerStore: @unchecked Sendable {
             digest.update(data: data)
         }
         var after = stat()
-        guard remaining == 0, fstat(fd, &after) == 0, info.st_size == after.st_size,
-              info.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
-              info.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec else { throw WorkflowError.stagedChanged }
+        guard remaining == 0, fstat(fd, &after) == 0, info.sameRevision(as: after) else {
+            throw WorkflowError.stagedChanged
+        }
         return (digest.finalize().map { String(format: "%02x", $0) }.joined(), info.st_size)
     }
 }

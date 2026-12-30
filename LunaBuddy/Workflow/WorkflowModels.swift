@@ -67,6 +67,10 @@ struct ImportBatch: Codable, Identifiable, Sendable {
     var closed = false
 
     var fullyImported: Bool { !items.isEmpty && items.allSatisfy { $0.phase == .imported } }
+    var canDropUnprepared: Bool {
+        items.contains { $0.phase == .unprepared } && items.contains { $0.phase != .unprepared }
+    }
+    var hasRecordedPending: Bool { items.contains { $0.phase == .pending && $0.assetID != nil } }
     var hasDeletionWork: Bool { items.contains { !$0.removalComplete } }
 }
 
@@ -110,7 +114,7 @@ enum WorkflowError: LocalizedError {
         case .stagedChanged: "待导入文件缺失或内容已变更。请在准备步骤重新生成。"
         case .sourceChanged: "设备上的文件在处理时发生变化，未保存此结果。"
         case .wrongDevice: "请重新连接创建此批次的 Luna。"
-        case .assetMissing(let name): "Photos 中无法核验“\(name)”。不会删除其设备原件。"
+        case .assetMissing(let name): "无法确认 Photos 中“\(name)”的原始资源与待导入成品一致。不会删除其设备原件。"
         case .lowSpace: "Mac 的待导入目录可用空间不足。"
         }
     }

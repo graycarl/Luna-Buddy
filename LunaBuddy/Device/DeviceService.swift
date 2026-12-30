@@ -75,7 +75,29 @@ struct DeviceService: Sendable {
     }
 
     func fingerprint(_ stamp: FileStamp, on volume: LunaVolume) throws -> String {
-        try withHashedFile(stamp, on: volume) { digest, _, _ in digest }
+        let file = try openCheckedFile(stamp, on: volume)
+        let digest = try Self.hash(fd: file.handle.fileDescriptor, stamp: stamp)
+        _ = try recheckFile(file, stamp: stamp, on: volume)
+        return digest
+    }
+
+    /// Copy from the same checked descriptor that supplies the hash. URL-only readers such as
+    /// AVFoundation must open this snapshot, not re-open the mutable name on the camera.
+    func snapshot(_ stamp: FileStamp, on volume: LunaVolume, to destination: URL) throws -> String {
+        let file = try openCheckedFile(stamp, on: volume)
+        let fd = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { throw DeviceError.system("create snapshot", destination.path, errno) }
+        let writer = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do {
+            let digest = try Self.hash(fd: file.handle.fileDescriptor, stamp: stamp, copyingTo: writer)
+            try writer.close()
+            _ = try recheckFile(file, stamp: stamp, on: volume)
+            return digest
+        } catch {
+            try? writer.close()
+            try? FileManager.default.removeItem(at: destination)
+            throw error
+        }
     }
 
     /// Reconcile an already confirmed, interrupted deletion. A changed entry or
@@ -90,12 +112,18 @@ struct DeviceService: Sendable {
 
     /// Removes one previously approved entry. The workflow owns Photos and user
     /// confirmation, and must delete a reviewed video's original before its LRV.
-    func delete(_ stamp: FileStamp, fingerprint: String, on volume: LunaVolume) throws {
-        try withHashedFile(stamp, on: volume, deleting: true) { digest, camera, name in
-            guard digest == fingerprint else { throw DeviceError.fingerprintChanged(stamp.path) }
-            try Task.checkCancellation()
-            try camera.unlinkFile(named: name)
+    func delete(_ stamp: FileStamp, fingerprint: String, on volume: LunaVolume,
+                verifyBeforeRemoval: @Sendable () async throws -> Void) async throws {
+        let file = try openCheckedFile(stamp, on: volume)
+        guard try Self.hash(fd: file.handle.fileDescriptor, stamp: stamp) == fingerprint else {
+            throw DeviceError.fingerprintChanged(stamp.path)
         }
+        // The device read can take a long time. Check Photos afterwards, then confirm the
+        // checked device entry still names the same file before calling unlinkat.
+        try await verifyBeforeRemoval()
+        try Task.checkCancellation()
+        let current = try recheckFile(file, stamp: stamp, on: volume, deleting: true)
+        try current.unlinkFile(named: file.name)
     }
 
     private func checkedCamera(for volume: LunaVolume) throws -> CameraDirectory {
@@ -144,29 +172,36 @@ struct DeviceService: Sendable {
         return info
     }
 
-    private func withHashedFile<Result>(
-        _ stamp: FileStamp, on volume: LunaVolume, deleting: Bool = false,
-        _ action: (String, CameraDirectory, String) throws -> Result
-    ) throws -> Result {
+    private struct CheckedFile {
+        let camera: CameraDirectory
+        let name: String
+        let before: stat
+        let handle: FileHandle
+    }
+
+    private func openCheckedFile(_ stamp: FileStamp, on volume: LunaVolume) throws -> CheckedFile {
         let name = try Self.checkedName(for: stamp)
         let camera = try checkedCamera(for: volume)
         let before = try checkedFile(stamp, name: name, in: camera)
-        let fd = try camera.openFile(named: name)
-        defer { Darwin.close(fd) }
-        guard try before.sameRevision(as: CameraDirectory.status(of: fd, path: stamp.path)) else {
+        let handle = FileHandle(fileDescriptor: try camera.openFile(named: name), closeOnDealloc: true)
+        guard try before.sameRevision(as: CameraDirectory.status(of: handle.fileDescriptor, path: stamp.path)) else {
             throw DeviceError.fileChanged(stamp.path)
         }
-        let digest = try Self.hash(fd: fd, stamp: stamp)
-        let current = try recheck(camera, on: volume)
-        guard try before.sameRevision(as: CameraDirectory.status(of: fd, path: stamp.path)) else {
-            throw DeviceError.fileChanged(stamp.path)
-        }
-        let after = try checkedFile(stamp, name: name, in: current, deleting: deleting)
-        guard before.sameRevision(as: after) else { throw DeviceError.fileChanged(stamp.path) }
-        return try action(digest, current, name)
+        return CheckedFile(camera: camera, name: name, before: before, handle: handle)
     }
 
-    private static func hash(fd: Int32, stamp: FileStamp) throws -> String {
+    private func recheckFile(_ file: CheckedFile, stamp: FileStamp, on volume: LunaVolume,
+                             deleting: Bool = false) throws -> CameraDirectory {
+        let current = try recheck(file.camera, on: volume)
+        let opened = try CameraDirectory.status(of: file.handle.fileDescriptor, path: stamp.path)
+        let named = try checkedFile(stamp, name: file.name, in: current, deleting: deleting)
+        guard file.before.sameRevision(as: opened), file.before.sameRevision(as: named) else {
+            throw DeviceError.fileChanged(stamp.path)
+        }
+        return current
+    }
+
+    private static func hash(fd: Int32, stamp: FileStamp, copyingTo writer: FileHandle? = nil) throws -> String {
         var hasher = SHA256()
         var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
         var remaining = stamp.size
@@ -183,8 +218,10 @@ struct DeviceService: Sendable {
             }
             if count == 0, remaining == 0 { break }
             guard count > 0, count <= remaining else { throw DeviceError.fileChanged(stamp.path) }
-            buffer.withUnsafeBytes { bytes in
-                hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes.prefix(count)))
+            try buffer.withUnsafeBytes { bytes in
+                let chunk = UnsafeRawBufferPointer(rebasing: bytes.prefix(count))
+                hasher.update(bufferPointer: chunk)
+                if let writer { try writer.write(contentsOf: Data(chunk)) }
             }
             remaining -= Int64(count)
         }

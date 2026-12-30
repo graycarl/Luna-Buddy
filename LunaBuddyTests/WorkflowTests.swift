@@ -75,6 +75,117 @@ struct WorkflowTests {
         #expect(await fixture.photos.attempts == 1)
     }
 
+    @Test func keepsUnverifiedResourcesPendingWithoutDiscardingEitherCopy() async throws {
+        let fixture = try Fixture()
+        let original = try fixture.write("IMG_001.jpg", "photo")
+        let engine = fixture.engine
+        let selection = try await engine.scan(fixture.volume).candidates
+        let batch = try engine.start(volume: fixture.volume, selected: selection)
+        try await engine.prepare(batch, volume: fixture.volume) { _, _ in }
+        await fixture.photos.setReadResult(.wrongBytes)
+        try await engine.importPrepared(batch) { _, _ in }
+        let item = try #require(engine.store.batch(batch).items.first)
+        let staged = try engine.store.stagingFile(batch, item)
+        #expect(item.phase == .pending)
+        #expect(item.assetID != nil)
+        #expect(fixture.exists(staged))
+
+        let restarted = try fixture.restarted()
+        await fixture.photos.setReadResult(.unreadable)
+        try await restarted.reconcile(batch)
+        #expect(try restarted.store.batch(batch).items.first?.phase == .pending)
+        #expect(fixture.exists(staged))
+        await #expect(throws: WorkflowError.self) { try await restarted.previewDeletion(batch, volume: fixture.volume) }
+        #expect(fixture.exists(original))
+
+        await fixture.photos.setReadResult(.intact)
+        try await restarted.reconcile(batch)
+        #expect(try restarted.store.batch(batch).stageCleaned)
+        #expect(await fixture.photos.attempts == 1)
+        let preview = try await restarted.previewDeletion(batch, volume: fixture.volume)
+        // The whole-batch check succeeds; the final verification for this entry fails.
+        await fixture.photos.failAfterSuccessfulReads(1)
+        await #expect(throws: WorkflowError.self) { try await restarted.delete(preview) { _, _ in } }
+        #expect(fixture.exists(original))
+        #expect(try restarted.store.batch(batch).items.first?.original == .untouched)
+    }
+
+    @Test func preservesIdentifierAfterReceiptWriteFailsAndReconcilesClosedHistory() async throws {
+        let fixture = try Fixture(behavior: .lostReceipt)
+        let original = try fixture.write("IMG_001.jpg", "photo")
+        let engine = fixture.engine
+        let selection = try await engine.scan(fixture.volume).candidates
+        let batch = try engine.start(volume: fixture.volume, selected: selection)
+        try await engine.prepare(batch, volume: fixture.volume) { _, _ in }
+        try await engine.importPrepared(batch) { _, _ in }
+        let item = try #require(engine.store.batch(batch).items.first)
+        #expect(item.phase == .pending)
+        #expect(item.assetID == "1")
+
+        try engine.close(batch)
+        let restarted = try fixture.restarted()
+        try await restarted.reconcile(batch)
+        let historical = try restarted.store.batch(batch, includingClosed: true)
+        #expect(historical.closed)
+        #expect(historical.fullyImported)
+        #expect(!historical.stageCleaned)
+        #expect(fixture.exists(restarted.store.stagedDirectory(batch)))
+        await #expect(throws: WorkflowError.self) { try await restarted.previewDeletion(batch, volume: fixture.volume) }
+        #expect(fixture.exists(original))
+        #expect(await fixture.photos.attempts == 1)
+    }
+
+    @Test func canSkipDamagedStagingAfterTheRemainingItemWasImported() async throws {
+        let fixture = try Fixture()
+        _ = try fixture.write("IMG_001.jpg", "first")
+        _ = try fixture.write("IMG_002.jpg", "second")
+        let engine = fixture.engine
+        let selection = try await engine.scan(fixture.volume).candidates
+        let batch = try engine.start(volume: fixture.volume, selected: selection)
+        try await engine.prepare(batch, volume: fixture.volume) { _, _ in }
+        let first = try #require(engine.store.batch(batch).items.first)
+        try Data("wrong".utf8).write(to: engine.store.stagingFile(batch, first))
+        try await engine.importPrepared(batch) { _, _ in }
+        #expect(try engine.store.batch(batch).items.map(\.phase) == [.unprepared, .imported])
+        #expect(try engine.store.batch(batch).canDropUnprepared)
+        try engine.dropUnprepared(batch)
+        try await engine.reconcile(batch)
+        #expect(try engine.store.batch(batch).stageCleaned)
+        #expect(await fixture.photos.attempts == 1)
+    }
+
+    @Test func videoIsPreparedFromTheSameSnapshotThatSuppliedTheSourceHash() async throws {
+        let fixture = try Fixture()
+        let original = try fixture.write("VID_001.mp4", "original")
+        let engine = WorkflowEngine(store: fixture.engine.store, device: fixture.engine.device,
+                                    media: ReplacingVideoPreparation(original: original), photos: fixture.photos)
+        let selection = try await engine.scan(fixture.volume).candidates
+        let batch = try engine.start(volume: fixture.volume, selected: selection)
+        let snapshot = engine.store.videoSnapshot(batch)
+        try FileManager.default.createDirectory(at: snapshot.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("interrupted snapshot".utf8).write(to: snapshot)
+        try await engine.prepare(batch, volume: fixture.volume) { _, _ in }
+        let item = try #require(engine.store.batch(batch).items.first)
+        #expect(item.phase == .prepared)
+        let staged = try engine.store.stagingFile(batch, item)
+        #expect(try Data(contentsOf: staged) == Data("original".utf8))
+        #expect(!fixture.exists(snapshot))
+    }
+
+    @Test func deviceRechecksTheFileAfterTheFinalLibraryVerification() async throws {
+        let fixture = try Fixture()
+        let original = try fixture.write("IMG_001.jpg", "photo")
+        let device = fixture.engine.device
+        let stamp = try #require(device.scan(fixture.volume).media.first).source
+        let hash = try device.fingerprint(stamp, on: fixture.volume)
+        await #expect(throws: DeviceError.self) {
+            try await device.delete(stamp, fingerprint: hash, on: fixture.volume) {
+                try Data("replacement".utf8).write(to: original, options: .atomic)
+            }
+        }
+        #expect(try Data(contentsOf: original) == Data("replacement".utf8))
+    }
+
     @Test func keepsAlreadyImportedFilesOutOfLaterScansWithoutAssumingSameNameMeansSameFile() async throws {
         let fixture = try Fixture()
         let original = try fixture.write("IMG_001.jpg", "one")
@@ -218,10 +329,31 @@ private struct FakePreparation: PreparingMedia {
     }
 }
 
+private struct ReplacingVideoPreparation: PreparingMedia {
+    let original: URL
+
+    func prepare(kind: MediaKind, source: URL, destination: URL,
+                 progress: @escaping @Sendable (Double) -> Void) async throws {
+        let backup = original.appendingPathExtension("backup")
+        let files = FileManager.default
+        try files.moveItem(at: original, to: backup)
+        defer {
+            try? files.removeItem(at: original)
+            try? files.moveItem(at: backup, to: original)
+        }
+        try Data("replaced".utf8).write(to: original)
+        try files.copyItem(at: source, to: destination)
+    }
+}
+
 private actor FakePhotos: ImportingPhotos {
-    enum Behavior: Sendable { case success, unknown, rejectSecond }
+    enum Behavior: Sendable { case success, unknown, rejectSecond, lostReceipt }
+    enum ReadResult: Sendable { case intact, wrongBytes, unreadable }
     var attempts = 0
     private var current = Set<String>()
+    private var originals: [String: (kind: MediaKind, fingerprint: String)] = [:]
+    private var readResult = ReadResult.intact
+    private var successfulReadsBeforeFailure: Int?
     let behavior: Behavior
 
     init(behavior: Behavior) { self.behavior = behavior }
@@ -234,13 +366,33 @@ private actor FakePhotos: ImportingPhotos {
             throw PhotosImportError.changeRejected(underlying: CocoaError(.fileWriteOutOfSpace))
         }
         let asset = String(attempts)
+        originals[asset] = (kind, try LedgerStore.fileFingerprint(file).hash)
+        if behavior == .lostReceipt {
+            current.insert(asset)
+            throw PhotosImportError.identifierRecordingFailed(identifier: asset, underlying: CocoaError(.fileWriteOutOfSpace))
+        }
         try recordIdentifier(asset)
         if behavior == .unknown { throw PhotosImportError.changeOutcomeUnknown(identifier: asset, underlying: nil) }
         current.insert(asset)
         return asset
     }
 
-    func contains(_ identifier: String) async throws -> Bool { current.contains(identifier) }
-    func resolve() { current.formUnion((1...max(1, attempts)).map(String.init)) }
+    func matches(_ identifier: String, kind: MediaKind, fingerprint: String) async throws -> Bool {
+        guard current.contains(identifier), let original = originals[identifier] else { return false }
+        switch readResult {
+        case .intact:
+            if let remaining = successfulReadsBeforeFailure {
+                guard remaining > 0 else { return false }
+                successfulReadsBeforeFailure = remaining - 1
+            }
+            return original.kind == kind && original.fingerprint == fingerprint
+        case .wrongBytes: return false
+        case .unreadable: throw CocoaError(.fileReadNoPermission)
+        }
+    }
+
+    func setReadResult(_ result: ReadResult) { readResult = result }
+    func failAfterSuccessfulReads(_ count: Int) { successfulReadsBeforeFailure = count }
+    func resolve() { current.formUnion(originals.keys) }
     func clear() { current.removeAll() }
 }

@@ -206,6 +206,9 @@ struct BuddyWindow: View {
     @ViewBuilder private var prepareContent: some View {
         if let batch = model.batch {
             batchRows(batch)
+            if model.batch?.hasRecordedPending == true {
+                Button("核对入库结果", action: model.reconcile).disabled(model.busy)
+            }
             if !model.connectedToBatch {
                 banner("重新连接此批次使用的 Luna 后，才能继续准备。", icon: "externaldrive", color: .orange)
             }
@@ -226,7 +229,7 @@ struct BuddyWindow: View {
     @ViewBuilder private var photosContent: some View {
         if let batch = model.batch { batchRows(batch) }
         if model.pendingCount > 0 {
-            banner("有 \(model.pendingCount) 项入库结果不明。可重新核对，但不会自动重新导入或删除设备原件。",
+            banner("有 \(model.pendingCount) 项入库结果不明。有 Photos 标识的项目可重新核对；App 不会自动重新导入或删除设备原件。",
                    icon: "exclamationmark.circle", color: .orange)
         }
         if model.batch?.fullyImported == true {
@@ -276,8 +279,8 @@ struct BuddyWindow: View {
                         Button("返回选择", action: model.backToScan)
                     } else {
                         Button("结束批次") { confirmClose = true }
-                        if !model.connectedToBatch { Button("刷新设备", action: model.refreshDevices) }
-                        if model.stagedCount > 0 && model.unpreparedCount > 0 {
+                        Button("刷新设备", action: model.refreshDevices)
+                        if model.batch?.canDropUnprepared == true {
                             Button("跳过未准备项") { confirmDrop = true }
                         }
                     }
@@ -290,7 +293,7 @@ struct BuddyWindow: View {
                         Button("显示待导入目录") { NSWorkspace.shared.open(staged) }
                     }
                     Spacer()
-                    if model.pendingCount > 0 || model.batch?.fullyImported == true {
+                    if model.canReconcile {
                         Button("核对入库结果", action: model.reconcile)
                     }
                     if model.stagedCount > 0 {
@@ -300,7 +303,7 @@ struct BuddyWindow: View {
                     if model.batch?.hasDeletionWork == true {
                         Button("保留剩余设备文件", action: model.close)
                         Spacer()
-                        if !model.connectedToBatch { Button("刷新设备", action: model.refreshDevices) }
+                        Button("刷新设备", action: model.refreshDevices)
                         Button("查看删除清单…", action: model.previewRemoval)
                             .buttonStyle(.borderedProminent).disabled(!model.connectedToBatch)
                     } else {
@@ -350,14 +353,27 @@ struct BuddyWindow: View {
     private var historySheet: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("导入记录").font(.title2.weight(.semibold))
+            if let error = model.error { banner(error, icon: "exclamationmark.triangle", color: .orange) }
+            if model.busy {
+                HStack {
+                    ProgressView(model.activity).controlSize(.small)
+                    if model.canCancel { Button("停止", action: model.cancel) }
+                }
+            }
             if model.history.isEmpty {
                 emptyState("还没有批次", hint: "确认准备后，App 会逐项记录状态。", icon: "tray")
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 15) {
                         ForEach(model.history.reversed()) { batch in
-                            Text("\(batch.volumeName) · \(batch.closed ? "已结束" : "进行中") · \(batch.id.uuidString.prefix(8))")
-                                .font(.caption.monospaced()).foregroundStyle(.secondary)
+                            HStack {
+                                Text("\(batch.volumeName) · \(batch.closed ? "已结束" : "进行中") · \(batch.id.uuidString.prefix(8))")
+                                    .font(.caption.monospaced()).foregroundStyle(.secondary)
+                                Spacer()
+                                if batch.closed && batch.hasRecordedPending {
+                                    Button("核对入库结果") { model.reconcile(batch.id) }.disabled(model.busy)
+                                }
+                            }
                             batchRows(batch)
                         }
                     }
@@ -400,7 +416,7 @@ struct BuddyWindow: View {
         switch item.phase {
         case .unprepared: return item.problem == nil ? "待准备" : "准备未完成"
         case .prepared: return "待导入"
-        case .pending: return "待核对"
+        case .pending: return item.assetID == nil ? "无法核对 · 无 Photos 标识" : "待核对"
         case .imported: return batchClosed ? "已入库 · 保留设备文件" : "已入库"
         }
     }
