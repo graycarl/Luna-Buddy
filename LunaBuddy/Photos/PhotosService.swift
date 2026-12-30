@@ -15,15 +15,22 @@ nonisolated enum PhotosImportError: LocalizedError {
     case missingPlaceholder
     case identifierRecordingFailed(identifier: String, underlying: any Error)
     case changeOutcomeUnknown(identifier: String?, underlying: (any Error)?)
-    case verificationFailed(identifier: String, underlying: (any Error)?)
 
     var isDefinitive: Bool {
         switch self {
         case .authorizationDenied, .authorizationRestricted, .fullAccessRequired,
              .libraryUnavailable, .invalidPreparedFile, .cancelledBeforeChange, .changeRejected:
             true
-        case .missingPlaceholder, .identifierRecordingFailed, .changeOutcomeUnknown, .verificationFailed:
+        case .missingPlaceholder, .identifierRecordingFailed, .changeOutcomeUnknown:
             false
+        }
+    }
+
+    var possibleIdentifier: String? {
+        switch self {
+        case .identifierRecordingFailed(let identifier, _): identifier
+        case .changeOutcomeUnknown(let identifier, _): identifier
+        default: nil
         }
     }
 
@@ -34,7 +41,7 @@ nonisolated enum PhotosImportError: LocalizedError {
         case .authorizationRestricted:
             "macOS 的系统限制阻止了 Luna Buddy 访问照片图库。"
         case .fullAccessRequired:
-            "导入并核验素材需要完全访问系统照片图库，不能使用「仅添加」或「有限访问」权限。"
+            "导入素材及在中断后核对入库记录需要完整访问系统照片图库。"
         case .libraryUnavailable(let underlying):
             "The System Photo Library is unavailable: \(underlying.localizedDescription)"
         case .invalidPreparedFile(let file):
@@ -50,9 +57,6 @@ nonisolated enum PhotosImportError: LocalizedError {
         case .changeOutcomeUnknown(_, let underlying):
             "The Photos import outcome is unknown. Do not re-import automatically."
                 + (underlying.map { " \($0.localizedDescription)" } ?? "")
-        case .verificationFailed(_, let underlying):
-            "Photos reported success, but the new asset could not be verified. Do not re-import automatically."
-                + (underlying.map { " \($0.localizedDescription)" } ?? "")
         }
     }
 }
@@ -66,13 +70,13 @@ nonisolated struct PhotosService: Sendable {
         try Self.requireFullAccess(status)
     }
 
-    /// Call only after persisting the pending import. `recordIdentifier` must durably save the
+    /// Call only after persisting the pending import. `recordIdentifier` must save the
     /// identifier before returning. PhotoKit calls it on its private queue, not on the caller's actor.
     func importFile(
         _ file: URL,
         kind: MediaKind,
         recordIdentifier: @escaping @Sendable (String) throws -> Void
-    ) async throws -> String {
+    ) async throws -> String? {
         guard file.isFileURL,
               (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
               FileManager.default.isReadableFile(atPath: file.path) else {
@@ -119,37 +123,33 @@ nonisolated struct PhotosService: Sendable {
             changeError = error
         }
 
-        let identifier: String?
-        switch receipt.load() {
-        case .success(let recorded): identifier = recorded
-        case .failure(let receiptError): throw receiptError
-        case nil: identifier = nil
-        }
+        let result = receipt.load()
         if let changeError {
             if Self.isExplicitRejection(changeError) {
                 throw PhotosImportError.changeRejected(underlying: changeError)
             }
+            if case .failure(let receiptError) = result { throw receiptError }
+            let identifier = result.flatMap { try? $0.get() }
             throw PhotosImportError.changeOutcomeUnknown(identifier: identifier, underlying: changeError)
         }
-        guard let identifier else {
+        guard let result else {
             throw PhotosImportError.changeOutcomeUnknown(identifier: nil, underlying: nil)
         }
-        let found: Bool
-        do {
-            found = try Self.hasAsset(identifier, in: library, expected: resourceType)
-        } catch {
-            throw PhotosImportError.verificationFailed(identifier: identifier, underlying: error)
+        // PhotoKit confirmed the change. The identifier is only needed if the outcome is uncertain.
+        switch result {
+        case .success(let identifier): return identifier
+        case .failure(let error): return error.possibleIdentifier
         }
-        guard found else {
-            throw PhotosImportError.verificationFailed(identifier: identifier, underlying: nil)
-        }
-        return identifier
     }
 
-    /// Read-only reconciliation; does not prompt. A miss alone does not prove a pending import failed.
-    func contains(_ identifier: String) async throws -> Bool {
-        try Self.requireFullAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))
-        return try Self.hasAsset(identifier, in: PHPhotoLibrary.shared())
+    /// Only for resolving interrupted submissions. Fetch asset metadata, never media contents.
+    func hasAsset(_ identifier: String, kind: MediaKind) async throws -> Bool {
+        let library = PHPhotoLibrary.shared()
+        try Self.requireReadable(library)
+        let type: PHAssetMediaType = kind == .photo ? .image : .video
+        let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject
+        try Self.requireReadable(library)
+        return asset?.localIdentifier == identifier && asset?.mediaType == type
     }
 
     private static func requireFullAccess(_ status: PHAuthorizationStatus) throws {
@@ -168,22 +168,9 @@ nonisolated struct PhotosService: Sendable {
         }
     }
 
-    private static func hasAsset(_ identifier: String, in library: PHPhotoLibrary,
-                                 expected: PHAssetResourceType? = nil) throws -> Bool {
+    private static func requireReadable(_ library: PHPhotoLibrary) throws {
         try requireFullAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))
         try requireAvailable(library)
-        let result = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil)
-        let found: Bool
-        if let asset = result.firstObject, asset.localIdentifier == identifier {
-            found = PHAssetResource.assetResources(for: asset).contains { resource in
-                if let expected { return resource.type == expected }
-                return resource.type == .photo || resource.type == .video
-            }
-        } else { found = false }
-        // Do not report a miss when a detectable permissions or library change invalidates the read.
-        try requireAvailable(library)
-        try requireFullAccess(PHPhotoLibrary.authorizationStatus(for: .readWrite))
-        return found
     }
 
     private static func isExplicitRejection(_ error: any Error) -> Bool {

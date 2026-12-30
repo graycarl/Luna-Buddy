@@ -62,7 +62,7 @@ final class BuddyModel {
     var pendingCount: Int { batch?.items.filter { $0.phase == .pending }.count ?? 0 }
     var stagedCount: Int { batch?.items.filter { $0.phase == .prepared }.count ?? 0 }
     var importedCount: Int { batch?.items.filter { $0.phase == .imported }.count ?? 0 }
-    var unpreparedCount: Int { batch?.items.filter { $0.phase == .unprepared }.count ?? 0 }
+    var canReconcile: Bool { batch?.hasRecordedPending == true || batch?.fullyImported == true }
     var connectedToBatch: Bool { volume != nil && volume?.id == batch?.volumeID }
     var stagedURL: URL? { batch.flatMap { engine?.store.stagedDirectory($0.id) } }
 
@@ -130,20 +130,25 @@ final class BuddyModel {
 
     func importPrepared() {
         guard let id = batch?.id else { return }
-        run("正在导入系统照片图库…") { model, engine in
+        run("正在导入系统照片图库…", cancellable: true) { model, engine in
             try await engine.importPrepared(id, progress: model.progressReporter())
         }
     }
 
     func reconcile() {
         guard let id = batch?.id else { return }
-        run("正在核对照片图库…") { _, engine in try await engine.reconcile(id) }
+        reconcile(id)
+    }
+
+    func reconcile(_ id: UUID) {
+        let label = batch?.id == id && batch?.fullyImported == true ? "正在清理待导入目录…" : "正在核对入库记录…"
+        run(label, cancellable: true) { _, engine in try await engine.reconcile(id) }
     }
 
     func previewRemoval() {
         guard let volume, let id = batch?.id else { return }
         removalPreview = nil
-        run("正在核对设备和已导入的文件…") { model, engine in
+        run("正在检查设备文件…", cancellable: true) { model, engine in
             let preview = try await engine.previewDeletion(id, volume: volume)
             if preview.entries.isEmpty {
                 model.notice = "这个批次没有剩余的可清理文件。"
@@ -155,7 +160,7 @@ final class BuddyModel {
 
     func delete(_ preview: RemovalPreview) {
         removalPreview = nil
-        run("正在按确认清单删除文件…") { model, engine in
+        run("正在按确认清单删除文件…", cancellable: true) { model, engine in
             try await engine.delete(preview, progress: model.progressReporter())
             model.notice = "已删除清单中的设备文件。"
         }

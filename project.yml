@@ -23,7 +23,7 @@ targets:
         CFBundleShortVersionString: '$(MARKETING_VERSION)'
         CFBundleVersion: '$(CURRENT_PROJECT_VERSION)'
         LSApplicationCategoryType: public.app-category.photography
-        NSPhotoLibraryUsageDescription: Luna Buddy 把你确认的 Luna 照片和视频导入系统照片图库，并核验文件已入库后才允许清理设备原件。
+        NSPhotoLibraryUsageDescription: Luna Buddy 把你确认的 Luna 照片和视频导入系统照片图库，并在导入中断时按资产标识查询入库记录。
         NSPhotoLibraryAddUsageDescription: Luna Buddy 只把你确认的照片和视频导入照片图库。
         NSRemovableVolumesUsageDescription: Luna Buddy 扫描 USB 连接的 Luna Ultra，并在单独确认后清理指定的设备文件。
     settings:
