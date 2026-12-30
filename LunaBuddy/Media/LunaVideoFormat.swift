@@ -23,6 +23,7 @@ struct LunaVideoFormat {
     let bitDepth: Int
     let nalLengthSize: Int
     let dimensions: CMVideoDimensions
+    let targetAverageBitRate: Int
 
     var isDolbyVision: Bool { dolbyConfig != nil }
 
@@ -88,10 +89,17 @@ struct LunaVideoFormat {
         let dimensions = CMVideoFormatDescriptionGetDimensions(format)
         let raster = CGSize(width: Int(dimensions.width), height: Int(dimensions.height))
         let aperture = CMVideoFormatDescriptionGetCleanAperture(format, originIsAtTopLeft: true)
-        guard (raster == CGSize(width: 1920, height: 1080) || raster == CGSize(width: 3840, height: 2160)),
-              aperture == CGRect(origin: .zero, size: raster),
+        guard aperture == CGRect(origin: .zero, size: raster),
               CMVideoFormatDescriptionGetPresentationDimensions(format, usePixelAspectRatio: true, useCleanAperture: true) == raster else {
-            throw MediaPreparationError.unsupported("Only square-pixel 1080p and 4K with an unaltered clean aperture are verified.")
+            throw MediaPreparationError.unsupported("Expected square pixels and an unaltered clean aperture.")
+        }
+        let targetAverageBitRate: Int
+        switch (dimensions.width, dimensions.height) {
+        case (1920, 1080): targetAverageBitRate = 8_000_000
+        case (2688, 1520): targetAverageBitRate = 12_000_000
+        case (3840, 2160): targetAverageBitRate = 20_000_000
+        default:
+            throw MediaPreparationError.unsupported("Only 1920×1080, 2688×1520, and 3840×2160 are supported.")
         }
         let length = Int(hevc[21] & 3) + 1
         guard [1, 2, 4].contains(length) else {
@@ -101,6 +109,7 @@ struct LunaVideoFormat {
         self.color = color
         self.bitDepth = depth
         self.dimensions = dimensions
+        self.targetAverageBitRate = targetAverageBitRate
         self.nalLengthSize = length
     }
 
