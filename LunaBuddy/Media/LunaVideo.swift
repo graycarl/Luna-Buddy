@@ -1,7 +1,7 @@
 import AVFoundation
 import VideoToolbox
 
-/// Hardware HEVC compression for continuous 1080p/4K Luna video with optional
+/// Hardware HEVC compression for continuous Luna video at a supported resolution with optional
 /// stereo AAC. Preserve SDR, HLG, or Dolby Vision as captured; never downgrade.
 enum LunaVideo {
     static func prepare(source: URL, output: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
@@ -482,7 +482,7 @@ private final class HardwareVideoCodec {
         var properties: [(CFString, CFTypeRef)] = [
             (kVTCompressionPropertyKey_ProfileLevel, input.encoderProfile),
             (kVTCompressionPropertyKey_AllowFrameReordering, kCFBooleanFalse),
-            (kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: input.dimensions.height == 2160 ? 20_000_000 : 8_000_000)),
+            (kVTCompressionPropertyKey_AverageBitRate, NSNumber(value: input.targetAverageBitRate)),
             (kVTCompressionPropertyKey_ExpectedFrameRate, NSNumber(value: fps)),
             (kVTCompressionPropertyKey_PixelAspectRatio, [
                 kCMFormatDescriptionKey_PixelAspectRatioHorizontalSpacing: 1,

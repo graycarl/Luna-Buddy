@@ -25,7 +25,32 @@ struct VideoFormatTests {
         #expect(throws: MediaPreparationError.self) { try LunaVideoFormat(format(color: .hlg2020, depth: 10, dolby: other)) }
     }
 
-    private func format(color: LunaVideoFormat.Color, depth: Int, dolby: Data? = nil) throws -> CMFormatDescription {
+    @Test func acceptsOnlySupportedResolutionsWithTheirTargetAverageBitRates() throws {
+        let cases: [(width: Int32, height: Int32, bitRate: Int)] = [
+            (1920, 1080, 8_000_000), (2688, 1520, 12_000_000), (3840, 2160, 20_000_000)
+        ]
+        for item in cases {
+            let video = try LunaVideoFormat(format(color: .sdr709, depth: 8, width: item.width, height: item.height))
+            #expect(video.dimensions.width == item.width)
+            #expect(video.dimensions.height == item.height)
+            #expect(video.targetAverageBitRate == item.bitRate)
+        }
+        #expect(throws: MediaPreparationError.self) {
+            try LunaVideoFormat(format(color: .sdr709, depth: 8, width: 2560, height: 1440))
+        }
+        #expect(throws: MediaPreparationError.self) {
+            try LunaVideoFormat(format(color: .sdr709, depth: 8, width: 2704, height: 1520))
+        }
+    }
+
+    @Test func rejectsChangesBetweenSupportedResolutions() throws {
+        let original = try LunaVideoFormat(format(color: .sdr709, depth: 8, width: 2688, height: 1520))
+        let resized = try LunaVideoFormat(format(color: .sdr709, depth: 8))
+        #expect(throws: MediaPreparationError.self) { try resized.checkAgainst(original) }
+    }
+
+    private func format(color: LunaVideoFormat.Color, depth: Int, dolby: Data? = nil,
+                        width: Int32 = 1920, height: Int32 = 1080) throws -> CMFormatDescription {
         var hvcc = Data(repeating: 0, count: 23)
         hvcc[0] = 1
         hvcc[1] = depth == 10 ? 2 : 1
@@ -47,7 +72,7 @@ struct VideoFormatTests {
         ]
         var result: CMFormatDescription?
         let status = CMVideoFormatDescriptionCreate(allocator: nil, codecType: kCMVideoCodecType_HEVC,
-                                                    width: 1920, height: 1080, extensions: extensions as CFDictionary,
+                                                    width: width, height: height, extensions: extensions as CFDictionary,
                                                     formatDescriptionOut: &result)
         #expect(status == noErr)
         return try #require(result)
