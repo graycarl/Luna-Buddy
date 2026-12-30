@@ -1,0 +1,62 @@
+name: LunaBuddy
+options:
+  bundleIdPrefix: app.lunabuddy
+  deploymentTarget:
+    macOS: '26.0'
+  developmentLanguage: zh-Hans
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    SWIFT_STRICT_CONCURRENCY: complete
+    ARCHS: arm64
+targets:
+  LunaBuddy:
+    type: application
+    platform: macOS
+    sources:
+      - LunaBuddy
+    info:
+      path: LunaBuddy/Resources/Info.plist
+      properties:
+        CFBundleDisplayName: Luna Buddy
+        CFBundleName: Luna Buddy
+        CFBundleShortVersionString: '$(MARKETING_VERSION)'
+        CFBundleVersion: '$(CURRENT_PROJECT_VERSION)'
+        LSApplicationCategoryType: public.app-category.photography
+        NSPhotoLibraryUsageDescription: Luna Buddy 把你确认的 Luna 照片和视频导入系统照片图库，并核验文件已入库后才允许清理设备原件。
+        NSPhotoLibraryAddUsageDescription: Luna Buddy 只把你确认的照片和视频导入照片图库。
+        NSRemovableVolumesUsageDescription: Luna Buddy 扫描 USB 连接的 Luna Ultra，并在单独确认后清理指定的设备文件。
+    settings:
+      base:
+        PRODUCT_NAME: LunaBuddy
+        PRODUCT_BUNDLE_IDENTIFIER: app.lunabuddy.mac
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_APP_SANDBOX: NO
+        CODE_SIGN_ENTITLEMENTS: LunaBuddy.entitlements
+        CODE_SIGN_IDENTITY: '-'
+        CODE_SIGN_STYLE: Manual
+        MARKETING_VERSION: '0.1.2'
+        CURRENT_PROJECT_VERSION: '1'
+  LunaBuddyTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - LunaBuddyTests
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_IDENTITY: '-'
+        CODE_SIGN_STYLE: Manual
+    dependencies:
+      - target: LunaBuddy
+schemes:
+  LunaBuddy:
+    build:
+      targets:
+        LunaBuddy: all
+        LunaBuddyTests: [test]
+    test:
+      config: Debug
+      targets:
+        - LunaBuddyTests

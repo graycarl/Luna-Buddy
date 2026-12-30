@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#403777"/><stop offset="1" stop-color="#17172d"/>
+    </linearGradient>
+    <linearGradient id="luna" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop offset="0" stop-color="#edebff"/><stop offset=".49" stop-color="#c4b9ff"/><stop offset="1" stop-color="#91ebdd"/>
+    </linearGradient>
+  </defs>
+  <rect x="80" y="86" width="864" height="864" rx="203" fill="#0d0d1d" opacity=".33"/>
+  <rect x="80" y="78" width="864" height="864" rx="203" fill="url(#tile)" stroke="#786ba9" stroke-width="4"/>
+  <circle cx="519" cy="500" r="259" fill="none" stroke="#c0aaff" stroke-width="3" opacity=".36"/>
+  <circle cx="519" cy="500" r="286" fill="none" stroke="#aea1eb" stroke-width="2" opacity=".17"/>
+  <path d="M583 324c-110-25-218 50-232 159-15 105 60 201 165 214 75 10 144-26 182-88-44 14-91 10-132-11-80-40-112-138-71-217 19-35 48-56 88-57z" fill="url(#luna)"/>
+  <path d="M665 360c9 33 21 45 54 54-33 9-45 21-54 54-9-33-21-45-54-54 33-9 45-21 54-54z" fill="#bcf6e9"/>
+  <circle cx="728" cy="524" r="9" fill="#f0e9ff" opacity=".88"/>
+  <circle cx="386" cy="314" r="7" fill="#f0e9ff" opacity=".72"/>
+  <path d="M463 754h112" stroke="#b5b0e8" stroke-width="7" stroke-linecap="round" opacity=".65"/>
+</svg>

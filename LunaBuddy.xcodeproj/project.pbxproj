@@ -1,0 +1,546 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0C9EBBD615E4887361BC058A /* CameraDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = EAAF1BA1CD098FF329C2B0D2 /* CameraDirectory.swift */; };
+		2B1DD1EC31FEDA89FE7854A7 /* BuddyWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0FB362A1831E4394AA79F76 /* BuddyWindow.swift */; };
+		3132385800083A949D12A16E /* MP4Headers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 434443BB69E98CF5DB8F8713 /* MP4Headers.swift */; };
+		3C27CF3BBC47CE673445EFA4 /* MediaPreparer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B8324B5DCDB5A4CAE3D45D3 /* MediaPreparer.swift */; };
+		40642A611348C982ECD9E719 /* LunaVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96122FBBE8569EC46FF4D5B2 /* LunaVideo.swift */; };
+		40C680CA06A709118E17A65F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D31018ABC2D301D5E5A42E66 /* Assets.xcassets */; };
+		627612F926E4E76D023CCC64 /* LedgerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E490CAB2885BE4FD8BF9F1 /* LedgerStore.swift */; };
+		6B498A3F528730601353905D /* VideoFormatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 199C5C00E62381B3F8BD0899 /* VideoFormatTests.swift */; };
+		7EB6AE8A8549CBDC4B3F6D8A /* HEVCFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 288C39FFAC32694BC2404B9F /* HEVCFrame.swift */; };
+		8AB5792B4F6432D943ECEE0C /* WorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 229628EE8244E1DB2F8C51CC /* WorkflowTests.swift */; };
+		949ACD1DBA526185502BA611 /* WorkflowEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 996A3CD21A462D62DA11922D /* WorkflowEngine.swift */; };
+		95A584C063761EFCE1AEFCD1 /* BuddyModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63610F0DBFB6266EDF31908F /* BuddyModel.swift */; };
+		98D34A18F77BD06618BAE645 /* PhotosService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F72F4DFB639277C1C522DF2 /* PhotosService.swift */; };
+		9A56A438A5DF02AF1A78594D /* LunaBuddyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F36440721FE7E2A473F923D /* LunaBuddyApp.swift */; };
+		A297FB08F62306C37FD63BA6 /* WorkflowModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = C893B8F627F38C7045EEB062 /* WorkflowModels.swift */; };
+		C25409057F0D908CDD51C68C /* LunaVideoFormat.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2A7F9CFEF990EAA3D7028921 /* LunaVideoFormat.swift */; };
+		C7E9E7EEA569CFAA6DD4C633 /* CaptureDate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 822A2B341140EB1B0ECF68BB /* CaptureDate.swift */; };
+		CBE65C348A34A4003B042268 /* DeviceService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 557D3BEA4B4332B4D8F55731 /* DeviceService.swift */; };
+		D58BA4D33C89D66FEB9EA3AE /* LunaCameraMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 803ECD353E7956BE623A04B1 /* LunaCameraMetadata.swift */; };
+		DD66BE1AFA34D8116E0A2F05 /* LunaMountLookup.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCCDDD0C4C015CEC7D68E285 /* LunaMountLookup.swift */; };
+		F9C741B886432BEE6D51805E /* AppSigningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2BE2DB07F7EB9E39ED666F3E /* AppSigningTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		97D8292F86154C3DA4948D29 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 74A0FC3A4C4DA9B0D16D1B58 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A6F82CE5A5020056BDD737D4;
+			remoteInfo = LunaBuddy;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		199C5C00E62381B3F8BD0899 /* VideoFormatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoFormatTests.swift; sourceTree = "<group>"; };
+		229628EE8244E1DB2F8C51CC /* WorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowTests.swift; sourceTree = "<group>"; };
+		288C39FFAC32694BC2404B9F /* HEVCFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HEVCFrame.swift; sourceTree = "<group>"; };
+		2A7F9CFEF990EAA3D7028921 /* LunaVideoFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LunaVideoFormat.swift; sourceTree = "<group>"; };
+		2BE2DB07F7EB9E39ED666F3E /* AppSigningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSigningTests.swift; sourceTree = "<group>"; };
+		434443BB69E98CF5DB8F8713 /* MP4Headers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MP4Headers.swift; sourceTree = "<group>"; };
+		557D3BEA4B4332B4D8F55731 /* DeviceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceService.swift; sourceTree = "<group>"; };
+		596C7E2FAC4E3031C4668E09 /* LunaBuddyTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LunaBuddyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		5B8324B5DCDB5A4CAE3D45D3 /* MediaPreparer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreparer.swift; sourceTree = "<group>"; };
+		63610F0DBFB6266EDF31908F /* BuddyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuddyModel.swift; sourceTree = "<group>"; };
+		66B26F1C0FD4E50C2571A976 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		803ECD353E7956BE623A04B1 /* LunaCameraMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LunaCameraMetadata.swift; sourceTree = "<group>"; };
+		822A2B341140EB1B0ECF68BB /* CaptureDate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureDate.swift; sourceTree = "<group>"; };
+		8F36440721FE7E2A473F923D /* LunaBuddyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LunaBuddyApp.swift; sourceTree = "<group>"; };
+		96122FBBE8569EC46FF4D5B2 /* LunaVideo.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LunaVideo.swift; sourceTree = "<group>"; };
+		996A3CD21A462D62DA11922D /* WorkflowEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowEngine.swift; sourceTree = "<group>"; };
+		9F72F4DFB639277C1C522DF2 /* PhotosService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosService.swift; sourceTree = "<group>"; };
+		AD8806E26BD5D223ADCB8C96 /* LunaBuddy.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LunaBuddy.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C893B8F627F38C7045EEB062 /* WorkflowModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowModels.swift; sourceTree = "<group>"; };
+		CCCDDD0C4C015CEC7D68E285 /* LunaMountLookup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LunaMountLookup.swift; sourceTree = "<group>"; };
+		D0FB362A1831E4394AA79F76 /* BuddyWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuddyWindow.swift; sourceTree = "<group>"; };
+		D31018ABC2D301D5E5A42E66 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		E2E490CAB2885BE4FD8BF9F1 /* LedgerStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LedgerStore.swift; sourceTree = "<group>"; };
+		EAAF1BA1CD098FF329C2B0D2 /* CameraDirectory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraDirectory.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		11422F69C8F74CF20EED267D /* LunaBuddy */ = {
+			isa = PBXGroup;
+			children = (
+				F2385555C7937E78C714E9F1 /* App */,
+				72ACBDAD7A2671C16E60FFCB /* Device */,
+				F766CC0BFCF434DAC350C3B7 /* Media */,
+				C9E0EC23B96020EF92315C9E /* Photos */,
+				FFC56B50E29F79DDE8231EA4 /* Resources */,
+				C9F9EC72C2BADA0C6754500A /* Workflow */,
+			);
+			path = LunaBuddy;
+			sourceTree = "<group>";
+		};
+		72ACBDAD7A2671C16E60FFCB /* Device */ = {
+			isa = PBXGroup;
+			children = (
+				EAAF1BA1CD098FF329C2B0D2 /* CameraDirectory.swift */,
+				557D3BEA4B4332B4D8F55731 /* DeviceService.swift */,
+				CCCDDD0C4C015CEC7D68E285 /* LunaMountLookup.swift */,
+			);
+			path = Device;
+			sourceTree = "<group>";
+		};
+		76052D7C0A7C0418CD1BEEC4 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				AD8806E26BD5D223ADCB8C96 /* LunaBuddy.app */,
+				596C7E2FAC4E3031C4668E09 /* LunaBuddyTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A113530C3BF4F8B6A1C5C048 = {
+			isa = PBXGroup;
+			children = (
+				11422F69C8F74CF20EED267D /* LunaBuddy */,
+				C744C19E945671EB35C0D159 /* LunaBuddyTests */,
+				76052D7C0A7C0418CD1BEEC4 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C744C19E945671EB35C0D159 /* LunaBuddyTests */ = {
+			isa = PBXGroup;
+			children = (
+				2BE2DB07F7EB9E39ED666F3E /* AppSigningTests.swift */,
+				199C5C00E62381B3F8BD0899 /* VideoFormatTests.swift */,
+				229628EE8244E1DB2F8C51CC /* WorkflowTests.swift */,
+			);
+			path = LunaBuddyTests;
+			sourceTree = "<group>";
+		};
+		C9E0EC23B96020EF92315C9E /* Photos */ = {
+			isa = PBXGroup;
+			children = (
+				822A2B341140EB1B0ECF68BB /* CaptureDate.swift */,
+				9F72F4DFB639277C1C522DF2 /* PhotosService.swift */,
+			);
+			path = Photos;
+			sourceTree = "<group>";
+		};
+		C9F9EC72C2BADA0C6754500A /* Workflow */ = {
+			isa = PBXGroup;
+			children = (
+				E2E490CAB2885BE4FD8BF9F1 /* LedgerStore.swift */,
+				996A3CD21A462D62DA11922D /* WorkflowEngine.swift */,
+				C893B8F627F38C7045EEB062 /* WorkflowModels.swift */,
+			);
+			path = Workflow;
+			sourceTree = "<group>";
+		};
+		F2385555C7937E78C714E9F1 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				63610F0DBFB6266EDF31908F /* BuddyModel.swift */,
+				D0FB362A1831E4394AA79F76 /* BuddyWindow.swift */,
+				8F36440721FE7E2A473F923D /* LunaBuddyApp.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		F766CC0BFCF434DAC350C3B7 /* Media */ = {
+			isa = PBXGroup;
+			children = (
+				288C39FFAC32694BC2404B9F /* HEVCFrame.swift */,
+				803ECD353E7956BE623A04B1 /* LunaCameraMetadata.swift */,
+				96122FBBE8569EC46FF4D5B2 /* LunaVideo.swift */,
+				2A7F9CFEF990EAA3D7028921 /* LunaVideoFormat.swift */,
+				5B8324B5DCDB5A4CAE3D45D3 /* MediaPreparer.swift */,
+				434443BB69E98CF5DB8F8713 /* MP4Headers.swift */,
+			);
+			path = Media;
+			sourceTree = "<group>";
+		};
+		FFC56B50E29F79DDE8231EA4 /* Resources */ = {
+			isa = PBXGroup;
+			children = (
+				D31018ABC2D301D5E5A42E66 /* Assets.xcassets */,
+				66B26F1C0FD4E50C2571A976 /* Info.plist */,
+			);
+			path = Resources;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		3E9A6E321A79613BA5309B9C /* LunaBuddyTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 62699F2CFC47FCBE96F30FBA /* Build configuration list for PBXNativeTarget "LunaBuddyTests" */;
+			buildPhases = (
+				E27C5D9F01D30CB3F59A2F37 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				F8B338FB76C286DB4AF6FE15 /* PBXTargetDependency */,
+			);
+			name = LunaBuddyTests;
+			packageProductDependencies = (
+			);
+			productName = LunaBuddyTests;
+			productReference = 596C7E2FAC4E3031C4668E09 /* LunaBuddyTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		A6F82CE5A5020056BDD737D4 /* LunaBuddy */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 94DCF5FA6385153480B6B6C7 /* Build configuration list for PBXNativeTarget "LunaBuddy" */;
+			buildPhases = (
+				03B56A3A61351F52D9A3C317 /* Sources */,
+				CCA7AFEB3ED569139E3CEC26 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = LunaBuddy;
+			packageProductDependencies = (
+			);
+			productName = LunaBuddy;
+			productReference = AD8806E26BD5D223ADCB8C96 /* LunaBuddy.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		74A0FC3A4C4DA9B0D16D1B58 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					3E9A6E321A79613BA5309B9C = {
+						ProvisioningStyle = Manual;
+					};
+					A6F82CE5A5020056BDD737D4 = {
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 2D9F3DCE09007265A057E01F /* Build configuration list for PBXProject "LunaBuddy" */;
+			developmentRegion = "zh-Hans";
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				"zh-Hans",
+			);
+			mainGroup = A113530C3BF4F8B6A1C5C048;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 76052D7C0A7C0418CD1BEEC4 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A6F82CE5A5020056BDD737D4 /* LunaBuddy */,
+				3E9A6E321A79613BA5309B9C /* LunaBuddyTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		CCA7AFEB3ED569139E3CEC26 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				40C680CA06A709118E17A65F /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		03B56A3A61351F52D9A3C317 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				95A584C063761EFCE1AEFCD1 /* BuddyModel.swift in Sources */,
+				2B1DD1EC31FEDA89FE7854A7 /* BuddyWindow.swift in Sources */,
+				0C9EBBD615E4887361BC058A /* CameraDirectory.swift in Sources */,
+				C7E9E7EEA569CFAA6DD4C633 /* CaptureDate.swift in Sources */,
+				CBE65C348A34A4003B042268 /* DeviceService.swift in Sources */,
+				7EB6AE8A8549CBDC4B3F6D8A /* HEVCFrame.swift in Sources */,
+				627612F926E4E76D023CCC64 /* LedgerStore.swift in Sources */,
+				9A56A438A5DF02AF1A78594D /* LunaBuddyApp.swift in Sources */,
+				D58BA4D33C89D66FEB9EA3AE /* LunaCameraMetadata.swift in Sources */,
+				DD66BE1AFA34D8116E0A2F05 /* LunaMountLookup.swift in Sources */,
+				40642A611348C982ECD9E719 /* LunaVideo.swift in Sources */,
+				C25409057F0D908CDD51C68C /* LunaVideoFormat.swift in Sources */,
+				3132385800083A949D12A16E /* MP4Headers.swift in Sources */,
+				3C27CF3BBC47CE673445EFA4 /* MediaPreparer.swift in Sources */,
+				98D34A18F77BD06618BAE645 /* PhotosService.swift in Sources */,
+				949ACD1DBA526185502BA611 /* WorkflowEngine.swift in Sources */,
+				A297FB08F62306C37FD63BA6 /* WorkflowModels.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		E27C5D9F01D30CB3F59A2F37 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F9C741B886432BEE6D51805E /* AppSigningTests.swift in Sources */,
+				6B498A3F528730601353905D /* VideoFormatTests.swift in Sources */,
+				8AB5792B4F6432D943ECEE0C /* WorkflowTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		F8B338FB76C286DB4AF6FE15 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A6F82CE5A5020056BDD737D4 /* LunaBuddy */;
+			targetProxy = 97D8292F86154C3DA4948D29 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		0193B16D71E9599029FFAD58 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LunaBuddy.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = LunaBuddy/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.2;
+				PRODUCT_BUNDLE_IDENTIFIER = app.lunabuddy.mac;
+				PRODUCT_NAME = LunaBuddy;
+				SDKROOT = macosx;
+			};
+			name = Release;
+		};
+		04FD0758BCF629CCD0236DDF /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		06D45CBF6578C86713549A2A /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.lunabuddy.LunaBuddyTests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LunaBuddy.app/Contents/MacOS/LunaBuddy";
+			};
+			name = Debug;
+		};
+		0B261B51E9B9BB146FC471B3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		1C3DF3979C01FA8CBF09330C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = LunaBuddy.entitlements;
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_HARDENED_RUNTIME = YES;
+				INFOPLIST_FILE = LunaBuddy/Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.2;
+				PRODUCT_BUNDLE_IDENTIFIER = app.lunabuddy.mac;
+				PRODUCT_NAME = LunaBuddy;
+				SDKROOT = macosx;
+			};
+			name = Debug;
+		};
+		9BE9DD309FD4A0DD98D54FED /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@loader_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.lunabuddy.LunaBuddyTests;
+				SDKROOT = macosx;
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/LunaBuddy.app/Contents/MacOS/LunaBuddy";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		2D9F3DCE09007265A057E01F /* Build configuration list for PBXProject "LunaBuddy" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				04FD0758BCF629CCD0236DDF /* Debug */,
+				0B261B51E9B9BB146FC471B3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		62699F2CFC47FCBE96F30FBA /* Build configuration list for PBXNativeTarget "LunaBuddyTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				06D45CBF6578C86713549A2A /* Debug */,
+				9BE9DD309FD4A0DD98D54FED /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		94DCF5FA6385153480B6B6C7 /* Build configuration list for PBXNativeTarget "LunaBuddy" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1C3DF3979C01FA8CBF09330C /* Debug */,
+				0193B16D71E9599029FFAD58 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 74A0FC3A4C4DA9B0D16D1B58 /* Project object */;
+}

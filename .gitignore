@@ -1,0 +1,8 @@
+.build/
+build/
+DerivedData/
+.pi/
+.DS_Store
+*.xcuserstate
+xcuserdata/
+*.xcresult
