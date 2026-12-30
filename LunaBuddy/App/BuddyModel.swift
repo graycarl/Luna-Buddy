@@ -141,13 +141,14 @@ final class BuddyModel {
     }
 
     func reconcile(_ id: UUID) {
-        run("正在核对照片图库…", cancellable: true) { _, engine in try await engine.reconcile(id) }
+        let label = batch?.id == id && batch?.fullyImported == true ? "正在清理待导入目录…" : "正在核对入库记录…"
+        run(label, cancellable: true) { _, engine in try await engine.reconcile(id) }
     }
 
     func previewRemoval() {
         guard let volume, let id = batch?.id else { return }
         removalPreview = nil
-        run("正在核对设备和已导入的文件…", cancellable: true) { model, engine in
+        run("正在检查设备文件…", cancellable: true) { model, engine in
             let preview = try await engine.previewDeletion(id, volume: volume)
             if preview.entries.isEmpty {
                 model.notice = "这个批次没有剩余的可清理文件。"

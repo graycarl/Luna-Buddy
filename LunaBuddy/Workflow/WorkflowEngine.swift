@@ -8,8 +8,8 @@ extension MediaPreparer: PreparingMedia {}
 
 protocol ImportingPhotos: Sendable {
     func authorize() async throws
-    func importFile(_ file: URL, kind: MediaKind, recordIdentifier: @escaping @Sendable (String) throws -> Void) async throws -> String
-    func matches(_ identifier: String, kind: MediaKind, fingerprint: String) async throws -> Bool
+    func importFile(_ file: URL, kind: MediaKind, recordIdentifier: @escaping @Sendable (String) throws -> Void) async throws -> String?
+    func hasAsset(_ identifier: String, kind: MediaKind) async throws -> Bool
 }
 extension PhotosService: ImportingPhotos {}
 
@@ -159,17 +159,20 @@ struct WorkflowEngine: Sendable {
         for (offset, item) in ready.enumerated() {
             try Task.checkCancellation()
             progress(item.source.name, Double(offset) / Double(ready.count))
-            let file = try store.stagingFile(id, item)
+            let staged = try store.stagingFile(id, item)
+            let submission = staged.deletingLastPathComponent().appendingPathComponent(".submission", isDirectory: true)
+            var keepSubmission = false
+            defer { if !keepSubmission { try? FileManager.default.removeItem(at: submission) } }
+            let file: URL
             let size: Int64
             do {
+                file = try LedgerStore.copyForSubmission(staged, into: submission)
                 let output = try LedgerStore.fileFingerprint(file)
                 guard output.hash == item.outputHash, item.outputSize == nil || output.size == item.outputSize else {
                     throw WorkflowError.stagedChanged
                 }
                 size = output.size
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
+            } catch WorkflowError.stagedChanged {
                 try store.changeItem(id, item.id) {
                     $0.phase = .unprepared
                     $0.outputHash = nil
@@ -186,7 +189,8 @@ struct WorkflowEngine: Sendable {
                 $0.assetID = nil
                 $0.problem = nil
             }
-            let asset: String
+            keepSubmission = true
+            let asset: String?
             do {
                 let itemID = item.id
                 asset = try await photos.importFile(file, kind: item.kind) { [store] identifier in
@@ -194,13 +198,6 @@ struct WorkflowEngine: Sendable {
                         guard $0.phase == .pending, $0.assetID == nil else { throw WorkflowError.invalidState }
                         $0.assetID = identifier
                     }
-                }
-                do {
-                    guard try await matchesLibrary(item, identifier: asset) else {
-                        throw WorkflowError.assetMissing(item.source.name)
-                    }
-                } catch {
-                    throw PhotosImportError.verificationFailed(identifier: asset, underlying: error)
                 }
             } catch {
                 let failure = error as? PhotosImportError
@@ -215,18 +212,23 @@ struct WorkflowEngine: Sendable {
                     }
                     $0.problem = error.localizedDescription
                 }
+                keepSubmission = !definitive
                 try Task.checkCancellation()
                 // Stop on ambiguity so the next user action can reconcile instead of expanding the uncertainty.
                 if !definitive { break }
                 continue
             }
             try store.changeItem(id, item.id) {
-                guard $0.phase == .pending, $0.assetID == asset else { throw WorkflowError.invalidState }
+                guard $0.phase == .pending, $0.assetID == nil || $0.assetID == asset else {
+                    throw WorkflowError.invalidState
+                }
+                $0.assetID = asset
                 $0.phase = .imported
                 $0.problem = nil
             }
+            keepSubmission = false
         }
-        try await cleanupIfReady(id)
+        try cleanupIfReady(id)
     }
 
     @concurrent func reconcile(_ id: UUID) async throws {
@@ -237,8 +239,8 @@ struct WorkflowEngine: Sendable {
             guard let asset = item.assetID else { continue }
             let problem: String?
             do {
-                problem = try await matchesLibrary(item, identifier: asset)
-                    ? nil : WorkflowError.assetMissing(item.source.name).localizedDescription
+                problem = try await photos.hasAsset(asset, kind: item.kind)
+                    ? nil : "Photos 中尚未找到此项目的入库记录。不会自动重试或删除设备原件。"
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -251,36 +253,23 @@ struct WorkflowEngine: Sendable {
             }
         }
         // A history check may update the result, but must not clear files or reopen deletion.
-        if !batch.closed { try await cleanupIfReady(id) }
+        if !batch.closed { try cleanupIfReady(id) }
     }
 
-    private func cleanupIfReady(_ id: UUID) async throws {
+    private func cleanupIfReady(_ id: UUID) throws {
         let batch = try store.batch(id)
         guard batch.fullyImported, !batch.stageCleaned else { return }
-        try await verifyLibrary(batch)
+        try Task.checkCancellation()
         try store.removeStage(id)
         try store.changeBatch(id) { $0.stageCleaned = true }
-    }
-
-    private func verifyLibrary(_ batch: ImportBatch) async throws {
-        for item in batch.items {
-            try Task.checkCancellation()
-            guard item.phase == .imported, let asset = item.assetID,
-                  try await matchesLibrary(item, identifier: asset) else { throw WorkflowError.assetMissing(item.source.name) }
-        }
-    }
-
-    private func matchesLibrary(_ item: BatchItem, identifier: String) async throws -> Bool {
-        guard let fingerprint = item.outputHash else { return false }
-        return try await photos.matches(identifier, kind: item.kind, fingerprint: fingerprint)
     }
 
     @concurrent func previewDeletion(_ id: UUID, volume: LunaVolume) async throws -> RemovalPreview {
         let batch = try store.batch(id)
         guard batch.volumeID == volume.id else { throw WorkflowError.wrongDevice }
         guard batch.fullyImported, batch.stageCleaned else { throw WorkflowError.invalidState }
-        try await verifyLibrary(batch)
         for item in batch.items {
+            try Task.checkCancellation()
             // Only an operation with a saved deletion intent can be resolved by checking absence.
             if item.original == .pending, try device.isAbsent(item.source, on: volume) {
                 try store.changeItem(id, item.id) { $0.original = .deleted }
@@ -315,7 +304,6 @@ struct WorkflowEngine: Sendable {
         let batch = try store.batch(id)
         guard batch.volumeID == preview.volume.id, batch.fullyImported, batch.stageCleaned,
               !preview.entries.isEmpty else { throw WorkflowError.invalidState }
-        try await verifyLibrary(batch)
         let items = Dictionary(uniqueKeysWithValues: batch.items.map { ($0.id, $0) })
         for entry in preview.entries {
             guard let item = items[entry.itemID], entry.stamp == (entry.isProxy ? item.proxy : item.source),
@@ -327,15 +315,13 @@ struct WorkflowEngine: Sendable {
         for (index, entry) in preview.entries.enumerated() {
             try Task.checkCancellation()
             progress(entry.stamp.name, Double(index) / Double(preview.entries.count))
-            let current = try store.batch(id)
-            guard let item = current.items.first(where: { $0.id == entry.itemID }), let asset = item.assetID,
-                  let hash = entry.isProxy ? item.proxyHash : item.sourceHash else { throw WorkflowError.invalidState }
+            guard let item = items[entry.itemID], let hash = entry.isProxy ? item.proxyHash : item.sourceHash else {
+                throw WorkflowError.invalidState
+            }
             do {
-                try await device.delete(entry.stamp, fingerprint: hash, on: preview.volume) {
-                    guard try await matchesLibrary(item, identifier: asset) else {
-                        throw WorkflowError.assetMissing(entry.stamp.name)
-                    }
+                try device.delete(entry.stamp, fingerprint: hash, on: preview.volume) {
                     try store.changeItem(id, entry.itemID) {
+                        guard $0.phase == .imported else { throw WorkflowError.invalidState }
                         if entry.isProxy {
                             guard $0.original == .deleted, $0.companion == .untouched || $0.companion == .pending else {
                                 throw WorkflowError.invalidState

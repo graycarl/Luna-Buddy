@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import Photos
 
@@ -16,21 +15,20 @@ nonisolated enum PhotosImportError: LocalizedError {
     case missingPlaceholder
     case identifierRecordingFailed(identifier: String, underlying: any Error)
     case changeOutcomeUnknown(identifier: String?, underlying: (any Error)?)
-    case verificationFailed(identifier: String, underlying: (any Error)?)
 
     var isDefinitive: Bool {
         switch self {
         case .authorizationDenied, .authorizationRestricted, .fullAccessRequired,
              .libraryUnavailable, .invalidPreparedFile, .cancelledBeforeChange, .changeRejected:
             true
-        case .missingPlaceholder, .identifierRecordingFailed, .changeOutcomeUnknown, .verificationFailed:
+        case .missingPlaceholder, .identifierRecordingFailed, .changeOutcomeUnknown:
             false
         }
     }
 
     var possibleIdentifier: String? {
         switch self {
-        case .identifierRecordingFailed(let identifier, _), .verificationFailed(let identifier, _): identifier
+        case .identifierRecordingFailed(let identifier, _): identifier
         case .changeOutcomeUnknown(let identifier, _): identifier
         default: nil
         }
@@ -43,7 +41,7 @@ nonisolated enum PhotosImportError: LocalizedError {
         case .authorizationRestricted:
             "macOS 的系统限制阻止了 Luna Buddy 访问照片图库。"
         case .fullAccessRequired:
-            "导入并核验素材需要完全访问系统照片图库，不能使用「仅添加」或「有限访问」权限。"
+            "导入素材及在中断后核对入库记录需要完整访问系统照片图库。"
         case .libraryUnavailable(let underlying):
             "The System Photo Library is unavailable: \(underlying.localizedDescription)"
         case .invalidPreparedFile(let file):
@@ -58,9 +56,6 @@ nonisolated enum PhotosImportError: LocalizedError {
             "Photos may have imported the file, but its identifier could not be saved: \(underlying.localizedDescription)"
         case .changeOutcomeUnknown(_, let underlying):
             "The Photos import outcome is unknown. Do not re-import automatically."
-                + (underlying.map { " \($0.localizedDescription)" } ?? "")
-        case .verificationFailed(_, let underlying):
-            "Photos reported success, but the new asset could not be verified. Do not re-import automatically."
                 + (underlying.map { " \($0.localizedDescription)" } ?? "")
         }
     }
@@ -81,7 +76,7 @@ nonisolated struct PhotosService: Sendable {
         _ file: URL,
         kind: MediaKind,
         recordIdentifier: @escaping @Sendable (String) throws -> Void
-    ) async throws -> String {
+    ) async throws -> String? {
         guard file.isFileURL,
               (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true,
               FileManager.default.isReadableFile(atPath: file.path) else {
@@ -128,54 +123,33 @@ nonisolated struct PhotosService: Sendable {
             changeError = error
         }
 
-        let identifier: String?
-        switch receipt.load() {
-        case .success(let recorded): identifier = recorded
-        case .failure(let receiptError): throw receiptError
-        case nil: identifier = nil
-        }
+        let result = receipt.load()
         if let changeError {
             if Self.isExplicitRejection(changeError) {
                 throw PhotosImportError.changeRejected(underlying: changeError)
             }
+            if case .failure(let receiptError) = result { throw receiptError }
+            let identifier = result.flatMap { try? $0.get() }
             throw PhotosImportError.changeOutcomeUnknown(identifier: identifier, underlying: changeError)
         }
-        guard let identifier else {
+        guard let result else {
             throw PhotosImportError.changeOutcomeUnknown(identifier: nil, underlying: nil)
         }
-        return identifier
+        // PhotoKit confirmed the change. The identifier is only needed if the outcome is uncertain.
+        switch result {
+        case .success(let identifier): return identifier
+        case .failure(let error): return error.possibleIdentifier
+        }
     }
 
-    /// Read the original managed resource, not a preview or an edited rendition. Never silently
-    /// download media from iCloud. A miss or read failure does not prove an import failed.
-    func matches(_ identifier: String, kind: MediaKind, fingerprint: String) async throws -> Bool {
+    /// Only for resolving interrupted submissions. Fetch asset metadata, never media contents.
+    func hasAsset(_ identifier: String, kind: MediaKind) async throws -> Bool {
         let library = PHPhotoLibrary.shared()
         try Self.requireReadable(library)
-        let type: PHAssetResourceType = kind == .photo ? .photo : .video
-        guard let resource = Self.originalResource(identifier, type: type) else { return false }
-        try Task.checkCancellation()
-        let read = ResourceRead()
-        let result: Result<String, any Error> = try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            return await withCheckedContinuation { continuation in
-                let options = PHAssetResourceRequestOptions()
-                options.isNetworkAccessAllowed = false
-                // PhotoKit delivers all chunks and completion on a serial queue.
-                let request = PHAssetResourceManager.default().requestData(for: resource, options: options) { data in
-                    read.append(data)
-                } completionHandler: { error in
-                    continuation.resume(returning: read.finish(error))
-                }
-                read.register(request)
-            }
-        } onCancel: {
-            read.cancel()
-        }
-        try Task.checkCancellation()
-        let hash = try result.get()
+        let type: PHAssetMediaType = kind == .photo ? .image : .video
+        let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject
         try Self.requireReadable(library)
-        // An asset can disappear while PhotoKit is still delivering its bytes.
-        return hash == fingerprint && Self.originalResource(identifier, type: type) != nil
+        return asset?.localIdentifier == identifier && asset?.mediaType == type
     }
 
     private static func requireFullAccess(_ status: PHAuthorizationStatus) throws {
@@ -199,13 +173,6 @@ nonisolated struct PhotosService: Sendable {
         try requireAvailable(library)
     }
 
-    private static func originalResource(_ identifier: String, type: PHAssetResourceType) -> PHAssetResource? {
-        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject,
-              asset.localIdentifier == identifier else { return nil }
-        let originals = PHAssetResource.assetResources(for: asset).filter { $0.type == type }
-        return originals.count == 1 ? originals.first : nil
-    }
-
     private static func isExplicitRejection(_ error: any Error) -> Bool {
         // Only accept documented request rejections, not interruption, internal, or unknown errors.
         let error = error as NSError
@@ -217,45 +184,6 @@ nonisolated struct PhotosService: Sendable {
         default:
             return false
         }
-    }
-}
-
-private nonisolated final class ResourceRead: @unchecked Sendable {
-    private let lock = NSLock()
-    private var digest = SHA256()
-    private var request: PHAssetResourceDataRequestID?
-    private var cancelled = false
-    private var completed = false
-
-    func append(_ data: Data) { lock.withLock { digest.update(data: data) } }
-
-    func finish(_ error: (any Error)?) -> Result<String, any Error> {
-        lock.withLock {
-            completed = true
-            request = nil
-            if let error { return .failure(error) }
-            return .success(digest.finalize().map { String(format: "%02x", $0) }.joined())
-        }
-    }
-
-    func register(_ id: PHAssetResourceDataRequestID) {
-        let shouldCancel = lock.withLock {
-            if completed { return false }
-            if cancelled { return true }
-            request = id
-            return false
-        }
-        if shouldCancel { PHAssetResourceManager.default().cancelDataRequest(id) }
-    }
-
-    func cancel() {
-        let id = lock.withLock {
-            cancelled = true
-            let id = request
-            request = nil
-            return id
-        }
-        if let id { PHAssetResourceManager.default().cancelDataRequest(id) }
     }
 }
 

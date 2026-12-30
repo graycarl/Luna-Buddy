@@ -113,14 +113,14 @@ struct DeviceService: Sendable {
     /// Removes one previously approved entry. The workflow owns Photos and user
     /// confirmation, and must delete a reviewed video's original before its LRV.
     func delete(_ stamp: FileStamp, fingerprint: String, on volume: LunaVolume,
-                verifyBeforeRemoval: @Sendable () async throws -> Void) async throws {
+                recordIntent: () throws -> Void) throws {
         let file = try openCheckedFile(stamp, on: volume)
         guard try Self.hash(fd: file.handle.fileDescriptor, stamp: stamp) == fingerprint else {
             throw DeviceError.fingerprintChanged(stamp.path)
         }
-        // The device read can take a long time. Check Photos afterwards, then confirm the
-        // checked device entry still names the same file before calling unlinkat.
-        try await verifyBeforeRemoval()
+        try Task.checkCancellation()
+        try recordIntent()
+        // Recheck the named entry after saving the deletion intent, before unlinking it.
         try Task.checkCancellation()
         let current = try recheckFile(file, stamp: stamp, on: volume, deleting: true)
         try current.unlinkFile(named: file.name)

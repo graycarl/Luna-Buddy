@@ -88,6 +88,21 @@ final class LedgerStore: @unchecked Sendable {
         stagedDirectory(batch).appendingPathComponent(".video-source.mp4")
     }
 
+    /// PhotoKit opens its URL asynchronously. Submit a private copy with the original
+    /// filename, not the staging path that the user can see in Finder. APFS can clone it.
+    static func copyForSubmission(_ staged: URL, into directory: URL) throws -> URL {
+        try removeIfPresent(directory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let copy = directory.appendingPathComponent(staged.lastPathComponent)
+        guard copyfile(staged.path, copy.path, nil, UInt32(COPYFILE_CLONE)) == 0 else {
+            let code = errno
+            if code == ENOENT || code == ENOTDIR || code == ELOOP { throw WorkflowError.stagedChanged }
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+        return copy
+    }
+
     func removeVideoSnapshot(_ batch: UUID) throws { try Self.removeIfPresent(videoSnapshot(batch)) }
     func removeStage(_ batch: UUID) throws { try Self.removeIfPresent(stagedDirectory(batch)) }
 

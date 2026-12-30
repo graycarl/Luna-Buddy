@@ -47,7 +47,7 @@ struct BuddyWindow: View {
             Button("导入 \(model.stagedCount) 项", action: model.importPrepared)
             Button("取消", role: .cancel) {}
         } message: {
-            Text("Photos 会保存自己的副本。整批入库并确认后，Luna Buddy 才清理待导入目录。这一步不会删除设备文件。")
+            Text("Photos 会保存自己的副本。Photos 报告整批导入成功后，Luna Buddy 会清理待导入目录。这一步不会删除设备文件。")
         }
         .confirmationDialog("结束这个批次？", isPresented: $confirmClose, titleVisibility: .visible) {
             Button("结束并保留设备文件", action: model.close)
@@ -233,9 +233,9 @@ struct BuddyWindow: View {
                    icon: "exclamationmark.circle", color: .orange)
         }
         if model.batch?.fullyImported == true {
-            banner("所有项目均已入库；仍需核对图库并清理待导入目录。", icon: "photo.on.rectangle", color: .accentColor)
+            banner("所有项目均已入库；待导入目录尚未清理。", icon: "photo.on.rectangle", color: .accentColor)
         }
-        Text("如果 macOS 询问权限，请授予 Luna Buddy 照片图库的完整访问权限，这样 App 才能核验是否入库。")
+        Text("如果 macOS 询问权限，请授予 Luna Buddy 照片图库的完整访问权限，以便导入及在中断后核对入库记录。")
             .font(.callout).foregroundStyle(.secondary)
     }
 
@@ -294,7 +294,8 @@ struct BuddyWindow: View {
                     }
                     Spacer()
                     if model.canReconcile {
-                        Button("核对入库结果", action: model.reconcile)
+                        Button(model.batch?.fullyImported == true ? "清理待导入目录" : "核对入库结果",
+                               action: model.reconcile)
                     }
                     if model.stagedCount > 0 {
                         Button("确认导入…") { confirmImport = true }.buttonStyle(.borderedProminent)
