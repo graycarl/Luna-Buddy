@@ -53,8 +53,8 @@ struct HEVCFrame {
     /// VT's native DV encoder was observed to rewrite the RPU at a keyframe. Keep
     /// its matching DV sample configuration and HEVC slices, but restore the exact
     /// input RPU into that corresponding (already timing-checked) access unit.
-    func restoringRPU(from original: Self, in sample: CMSampleBuffer) throws -> CMSampleBuffer {
-        guard let payload = original.rpu, let rpuRange else { throw Self.badFrame }
+    func restoringRPU(_ payload: Data, in sample: CMSampleBuffer) throws -> CMSampleBuffer {
+        guard let rpuRange else { throw Self.badFrame }
         guard payload != rpu else { return sample }
         guard UInt64(payload.count) < (1 << (8 * lengthSize)), let format = sample.formatDescription else {
             throw Self.badFrame

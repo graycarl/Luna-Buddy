@@ -44,12 +44,27 @@ enum LunaVideo {
         writer.movieTimeScale = try commonTimescale(input.video.scale, input.audio?.scale ?? input.video.scale)
         writer.metadata = [input.creationMetadata]
         var clock = VideoClock(expectedEnd: input.video.range.end)
-        guard let first = try video.next() else { throw MediaPreparationError.validation("The source has no video samples.") }
-        let firstEncoded = try autoreleasepool {
-            try clock.accept(first, format: input.video.format)
-            return try codec.encode(first)
+        var pending: [HardwareVideoCodec.PendingFrame] = []
+        var sourceEnded = false
+        func nextEncoded() throws -> CMSampleBuffer? {
+            // Decode the next frames while the encoder works. Bound the queue so
+            // the encoder cannot retain unbounded pixel buffers under backpressure.
+            while pending.count < 8, !sourceEnded {
+                try Task.checkCancellation()
+                guard let frame = try video.next() else {
+                    try clock.checkEnd()
+                    sourceEnded = true
+                    break
+                }
+                try clock.accept(frame, format: input.video.format)
+                pending.append(try codec.submit(frame))
+            }
+            guard !pending.isEmpty else { return nil }
+            // Handler order is irrelevant: validate and write in source order.
+            return try codec.finish(pending.removeFirst())
         }
-        guard let encodedFormat = firstEncoded.formatDescription else {
+        guard let firstEncoded = try autoreleasepool(invoking: nextEncoded),
+              let encodedFormat = firstEncoded.formatDescription else {
             throw MediaPreparationError.validation("The hardware encoder produced no format description.")
         }
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: encodedFormat)
@@ -96,16 +111,11 @@ enum LunaVideo {
                     if let encoded = pendingVideo {
                         guard videoInput.append(encoded) else { throw writerFailure(writer) }
                         pendingVideo = nil
-                    } else if let frame = try video.next() {
-                        try clock.accept(frame, format: input.video.format)
-                        let encoded = try codec.encode(frame)
-                        guard encoded.formatDescription == encodedFormat else {
-                            throw MediaPreparationError.validation("The encoder changed its sample description midstream.")
-                        }
+                    } else if let encoded = try nextEncoded() {
                         guard videoInput.append(encoded) else { throw writerFailure(writer) }
-                        progress(0.80 * min(1, clock.nextPTS.seconds / input.video.range.end.seconds))
+                        let end = encoded.presentationTimeStamp + encoded.duration
+                        progress(0.80 * min(1, end.seconds / input.video.range.end.seconds))
                     } else {
-                        try clock.checkEnd()
                         videoInput.markAsFinished()
                         videoDone = true
                     }
@@ -512,14 +522,21 @@ private final class HardwareVideoCodec {
         VTDecompressionSessionInvalidate(decoder)
     }
 
-    func encode(_ sample: CMSampleBuffer) throws -> CMSampleBuffer {
+    struct PendingFrame {
+        fileprivate let timing: FrameTiming
+        fileprivate let rpu: Data?
+        fileprivate let encoded: CodecResult<CMSampleBuffer>
+    }
+
+    func submit(_ sample: CMSampleBuffer) throws -> PendingFrame {
         let timing = FrameTiming(sample)
-        let original = try HEVCFrame(sample, format: input)
+        let rpu = try HEVCFrame(sample, format: input).rpu
         let decoded = CodecResult<CVImageBuffer>()
         try checkVT(VTDecompressionSessionDecodeFrame(decoder, sampleBuffer: sample, flags: [], infoFlagsOut: nil) { status, flags, image, pts, duration in
             decoded.store(status, flags.contains(.frameDropped) || pts != timing.presentation || duration != timing.duration ? nil : image)
         }, "decode a hardware HEVC frame")
-        try checkVT(VTDecompressionSessionWaitForAsynchronousFrames(decoder), "finish hardware frame decode")
+        // Without asynchronous or temporal-processing flags, the decoder has
+        // already called its handler when DecodeFrame returns.
         let pixel = try decoded.take("decode a frame without loss")
         guard CVPixelBufferGetPixelFormatType(pixel) == input.pixelFormat,
               CVPixelBufferGetWidth(pixel) == Int(input.dimensions.width), CVPixelBufferGetHeight(pixel) == Int(input.dimensions.height),
@@ -531,9 +548,18 @@ private final class HardwareVideoCodec {
                                                      duration: timing.duration, frameProperties: nil, infoFlagsOut: nil) { status, flags, frame in
             encoded.store(status, flags.contains(.frameDropped) ? nil : frame)
         }, "encode a hardware HEVC frame")
-        try checkVT(VTCompressionSessionCompleteFrames(encoder, untilPresentationTimeStamp: timing.presentation), "finish hardware frame encode")
-        let frame = try encoded.take("encode a frame without loss")
-        guard FrameTiming(frame) == timing, let description = frame.formatDescription else {
+        return PendingFrame(timing: timing, rpu: rpu, encoded: encoded)
+    }
+
+    func finish(_ pending: PendingFrame) throws -> CMSampleBuffer {
+        // Drain through this timestamp only if the oldest queued result is not
+        // ready yet. This also handles the tail without waiting for more input.
+        if !pending.encoded.isReady {
+            try checkVT(VTCompressionSessionCompleteFrames(encoder, untilPresentationTimeStamp: pending.timing.presentation),
+                        "finish hardware frame encode")
+        }
+        let frame = try pending.encoded.take("encode a frame without loss")
+        guard FrameTiming(frame) == pending.timing, let description = frame.formatDescription else {
             throw MediaPreparationError.validation("The encoder changed frame timing or emitted no video format.")
         }
         let encodedFormat: LunaVideoFormat
@@ -551,7 +577,7 @@ private final class HardwareVideoCodec {
             outputDescription = description
         }
         let encodedFrame = try HEVCFrame(frame, format: encodedFormat)
-        if input.isDolbyVision { return try encodedFrame.restoringRPU(from: original, in: frame) }
+        if let rpu = pending.rpu { return try encodedFrame.restoringRPU(rpu, in: frame) }
         return frame
     }
 
@@ -563,11 +589,13 @@ private final class HardwareVideoCodec {
     }
 }
 
-/// VideoToolbox may deliver the callback on another thread even with one frame
-/// in flight. Synchronize the handoff before the session's wait/complete returns.
+/// VideoToolbox can call its output handlers on another thread. Keep one
+/// synchronized result per input frame, independent of callback order.
 private final class CodecResult<Value>: @unchecked Sendable {
     private let lock = NSLock()
     private var result: (OSStatus, Value?)?
+
+    var isReady: Bool { lock.withLock { result != nil } }
 
     func store(_ status: OSStatus, _ value: Value?) {
         lock.withLock { result = (status, value) }
