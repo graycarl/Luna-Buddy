@@ -169,11 +169,10 @@ struct WorkflowTests {
     }
 
     @Test @MainActor func showsPreparedSizeWhileLaterFilesAreStillBeingPrepared() async throws {
-        let (resumeSecond, gate) = AsyncStream<Void>.makeStream()
-        defer { gate.finish() }
+        let (secondFileGate, releaseSecondFile) = AsyncStream<Void>.makeStream()
         let fixture = try Fixture(media: FakePreparation { source in
             guard source.lastPathComponent == "VID_002.mp4" else { return }
-            for await _ in resumeSecond { break }
+            for await _ in secondFileGate { break }
         })
         _ = try fixture.write("VID_001.mp4", "large video source")
         _ = try fixture.write("VID_002.mp4", "another video source")
@@ -187,24 +186,32 @@ struct WorkflowTests {
             try #require(condition())
         }
 
-        model.connect(fixture.volume)
-        try await waitUntil { !model.busy }
-        let items = try #require(model.report?.candidates)
-        model.selection = Set(items.map(\.id))
-        model.review()
-        model.prepare()
-        try await waitUntil { model.activity == "VID_002.mp4" }
+        do {
+            model.connect(fixture.volume)
+            try await waitUntil { !model.busy }
+            let items = try #require(model.report?.candidates)
+            model.selection = Set(items.map(\.id))
+            model.review()
+            model.prepare()
+            try await waitUntil { model.activity == "VID_002.mp4" }
 
-        #expect(model.busy)
-        #expect(model.step == .prepare)
-        #expect(model.batch?.items.map(\.phase) == [.prepared, .unprepared])
-        #expect(model.batch?.items.map(\.outputSize) == [7, nil])
-        #expect(model.batch?.items.first?.source.size == 18)
+            #expect(model.busy)
+            #expect(model.step == .prepare)
+            #expect(model.batch?.items.map(\.phase) == [.prepared, .unprepared])
+            #expect(model.batch?.items.map(\.outputSize) == [7, nil])
+            #expect(model.batch?.items.first?.source.size == 18)
 
-        gate.finish()
-        try await waitUntil { !model.busy }
-        #expect(model.step == .photos)
-        #expect(model.batch?.items.map(\.outputSize) == [7, 7])
+            releaseSecondFile.finish()
+            try await waitUntil { !model.busy }
+            #expect(model.step == .photos)
+            #expect(model.batch?.items.map(\.outputSize) == [7, 7])
+        } catch {
+            // Keep the fixture alive until the operation stops touching its files.
+            model.cancel()
+            releaseSecondFile.finish()
+            while model.busy { await Task.yield() }
+            throw error
+        }
     }
 
     @Test func recordsActualOutputSizeAndRecoversLegacyRowsFromVerifiedStaging() async throws {
