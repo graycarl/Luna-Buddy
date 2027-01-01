@@ -51,19 +51,15 @@ struct WorkflowEngine: Sendable {
 
     @concurrent func scan(_ volume: LunaVolume) async throws -> ScanReport {
         let scanned = try device.scan(volume)
-        let history = store.snapshot().batches.filter { $0.volumeID == volume.id }.flatMap(\.items)
-            .filter { $0.phase == .pending || $0.phase == .imported }
-        let index = Dictionary(grouping: history, by: { $0.source.path })
-        var new: [ScannedMedia] = []
-        for item in scanned.media {
+        // Fast discovery uses only the volume ID and each file's path, size and modification time.
+        // Preparation and deletion still validate content independently.
+        let recorded = Set(store.snapshot().batches.lazy.filter { $0.volumeID == volume.id }
+            .flatMap(\.items).filter { $0.phase == .pending || $0.phase == .imported }.map(\.source))
+        let new = try scanned.media.filter { item in
             try Task.checkCancellation()
-            let possible = (index[item.source.path] ?? []).filter { $0.source.size == item.source.size }
-            if !possible.isEmpty {
-                let hash = try device.fingerprint(item.source, on: volume)
-                if possible.contains(where: { $0.sourceHash == hash || ($0.sourceHash == nil && $0.source == item.source) }) { continue }
-            }
-            new.append(item)
+            return !recorded.contains(item.source)
         }
+        try Task.checkCancellation()
         return ScanReport(candidates: new, ignored: scanned.ignoredCount, alreadyRecorded: scanned.media.count - new.count)
     }
 

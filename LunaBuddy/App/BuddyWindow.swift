@@ -15,31 +15,20 @@ struct BuddyWindow: View {
             VStack(alignment: .leading, spacing: 0) {
                 header
                 Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let error = model.error { banner(error, icon: "exclamationmark.triangle", color: .orange) }
-                        if let notice = model.notice { banner(notice, icon: "info.circle", color: .accentColor) }
-                        if model.engine == nil {
-                            Text("为避免重复导入或误删，App 已停在此处。请检查 Application Support 中的 Luna Buddy 导入台账。")
-                                .foregroundStyle(.secondary)
-                        } else {
-                            switch model.step {
-                            case .device: deviceContent
-                            case .scan: scanContent
-                            case .prepare: prepareContent
-                            case .photos: photosContent
-                            case .delete: deleteContent
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 30)
-                    .padding(.vertical, 20)
+                if model.step == .scan {
+                    stepContent.frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    ScrollView { stepContent }
                 }
                 Divider()
                 footer
             }
             .background(Color(nsColor: .windowBackgroundColor))
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification).receive(on: RunLoop.main)) { notification in
+            if let root = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL {
+                model.previewVolumeDidUnmount(at: root)
+            }
         }
         .sheet(item: $model.removalPreview) { preview in removalSheet(preview) }
         .sheet(isPresented: $showHistory) { historySheet }
@@ -61,6 +50,28 @@ struct BuddyWindow: View {
         } message: {
             Text("这些文件仍留在 Luna 上，也不会进入本批删除清单。")
         }
+    }
+
+    private var stepContent: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if let error = model.error { banner(error, icon: "exclamationmark.triangle", color: .orange) }
+            if let notice = model.notice { banner(notice, icon: "info.circle", color: .accentColor) }
+            if model.engine == nil {
+                Text("为避免重复导入或误删，App 已停在此处。请检查 Application Support 中的 Luna Buddy 导入台账。")
+                    .foregroundStyle(.secondary)
+            } else {
+                switch model.step {
+                case .device: deviceContent
+                case .scan: scanContent
+                case .prepare: prepareContent
+                case .photos: photosContent
+                case .delete: deleteContent
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 30)
+        .padding(.vertical, 20)
     }
 
     private var sidebar: some View {
@@ -138,7 +149,7 @@ struct BuddyWindow: View {
     private var subtitle: String {
         switch model.step {
         case .device: "从 Luna 的 USB 存储读取照片和视频，无需修改相机目录。"
-        case .scan: "选择这次要处理的素材。过去未用 Luna Buddy 导入的文件不会自动跳过。"
+        case .scan: "点击素材查看设备原件。只有勾选的文件才会进入本批。"
         case .prepare: "照片原样复制，视频使用 Mac 的媒体引擎转码。不会改动设备文件。"
         case .photos: "导入目标：系统照片图库。确认入库后，才清理本批待导入目录。"
         case .delete: "已完成入库。可以保留设备文件，或确认永久删除本批列出的文件。"
@@ -177,29 +188,90 @@ struct BuddyWindow: View {
             }
             if report.candidates.isEmpty {
                 emptyState("没有新增素材", hint: "已在台账中的文件不会重复导入。", icon: "checkmark.circle")
-            } else {
-                HStack {
-                    Text("选择素材").font(.headline)
-                    Spacer()
-                    Button("全选") { model.selection = Set(report.candidates.map(\.id)) }
-                    Button("清空") { model.selection = [] }
+            } else if let loader = model.previewLoader {
+                HStack(alignment: .top, spacing: 12) {
+                    scanList(report.candidates, loader: loader)
+                        .frame(minWidth: 200, idealWidth: 245, maxWidth: 290)
+                    scanPreview(loader)
+                        .frame(minWidth: 220, maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(10)
+                        .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
                 }
-                .disabled(model.busy)
-                group(nil) {
-                    ForEach(report.candidates) { item in
-                        Toggle(isOn: Binding(get: { model.selection.contains(item.id) }, set: { enabled in
-                            if enabled { model.selection.insert(item.id) } else { model.selection.remove(item.id) }
-                        })) {
-                            mediaRow(item.source, kind: item.kind)
-                        }
-                        .toggleStyle(.checkbox)
-                        .padding(.horizontal, 12).padding(.vertical, 9)
-                    }
-                }
-                .disabled(model.busy)
             }
         } else if !model.busy {
-            emptyState("尚无扫描结果", hint: "请检查连接后重新扫描。", icon: "arrow.clockwise")
+            if model.previewVolumeUnavailable {
+                emptyState("设备已断开", hint: "重新连接 Luna 后，请重新扫描。", icon: "externaldrive.badge.questionmark")
+            } else {
+                emptyState("尚无扫描结果", hint: "请检查连接后重新扫描。", icon: "arrow.clockwise")
+            }
+        }
+    }
+
+    private func scanList(_ items: [ScannedMedia], loader: MediaPreviewLoader) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("选择素材").font(.headline)
+                Spacer(minLength: 4)
+                Button("全选") { model.selection = Set(items.map(\.id)) }
+                Button("清空") { model.selection = [] }
+            }
+            .controlSize(.small)
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(items) { item in
+                        let source = model.previewSource(for: item)
+                        let isPreviewed = source != nil && source == model.previewed
+                        HStack(spacing: 6) {
+                            Toggle(isOn: Binding(get: { model.selection.contains(item.id) }, set: { enabled in
+                                if enabled { model.selection.insert(item.id) } else { model.selection.remove(item.id) }
+                            })) { Text("导入 \(item.source.name)") }
+                                .labelsHidden().toggleStyle(.checkbox)
+                            Button { model.inspect(item) } label: {
+                                HStack(spacing: 6) {
+                                    MediaThumbnailView(kind: item.kind, source: source, loader: loader).id(source)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(item.source.name).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+                                        Text(bytes(item.source.size)).font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 0)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("预览 \(item.source.name)")
+                            .accessibilityAddTraits(isPreviewed ? [.isSelected] : [])
+                            .help(item.source.name)
+                            .disabled(source == nil)
+                        }
+                        .padding(.horizontal, 7).padding(.vertical, 5)
+                        .background(isPreviewed ? Color.accentColor.opacity(0.14) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+                .padding(3)
+            }
+            .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 10))
+        }
+        .disabled(model.busy)
+    }
+
+    @ViewBuilder private func scanPreview(_ loader: MediaPreviewLoader) -> some View {
+        if model.previewVolumeUnavailable {
+            ContentUnavailableView("设备已断开", systemImage: "externaldrive.badge.questionmark",
+                                   description: Text("重新连接 Luna 后，请重新扫描。"))
+        } else if model.needsRescan, !model.busy {
+            ContentUnavailableView("需要重新扫描", systemImage: "arrow.clockwise",
+                                   description: Text("扫描成功后才能继续。"))
+        } else if let source = model.previewed {
+            MediaPreviewView(source: source, loader: loader) {
+                guard model.previewed == source else { return }
+                model.previewVolumeDidUnmount(at: source.volume.root)
+            }
+            .id(source)
+        } else {
+            ContentUnavailableView("预览原件", systemImage: "photo.on.rectangle",
+                                   description: Text("点击左侧素材查看，不会改变勾选。"))
         }
     }
 
@@ -270,7 +342,7 @@ struct BuddyWindow: View {
                     Button("重新扫描", action: model.scan)
                     Spacer()
                     Text("已选 \(model.chosen.count) 项").font(.callout).foregroundStyle(.secondary)
-                    Button("继续", action: model.review).buttonStyle(.borderedProminent).disabled(model.chosen.isEmpty)
+                    Button("继续", action: model.review).buttonStyle(.borderedProminent).disabled(!model.canReviewSelection)
                 case .prepare:
                     if model.batch == nil {
                         Button("返回选择", action: model.backToScan)
