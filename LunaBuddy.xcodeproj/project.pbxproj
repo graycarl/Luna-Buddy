@@ -13,8 +13,11 @@
 		3C27CF3BBC47CE673445EFA4 /* MediaPreparer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B8324B5DCDB5A4CAE3D45D3 /* MediaPreparer.swift */; };
 		40642A611348C982ECD9E719 /* LunaVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96122FBBE8569EC46FF4D5B2 /* LunaVideo.swift */; };
 		40C680CA06A709118E17A65F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = D31018ABC2D301D5E5A42E66 /* Assets.xcassets */; };
+		4BECEF57D1D07CEF080A885B /* MediaPreviewLoader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E13C052F4F6E387C3187305 /* MediaPreviewLoader.swift */; };
 		627612F926E4E76D023CCC64 /* LedgerStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2E490CAB2885BE4FD8BF9F1 /* LedgerStore.swift */; };
+		64ADD506DE31B3108C8D1312 /* MediaPreviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5466716A8200B7B7E135D97E /* MediaPreviewTests.swift */; };
 		6B498A3F528730601353905D /* VideoFormatTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 199C5C00E62381B3F8BD0899 /* VideoFormatTests.swift */; };
+		6DCF437683F3EBD4A1AEFFFF /* MediaPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14D694DB1B0BE39600060AF8 /* MediaPreviewView.swift */; };
 		7EB6AE8A8549CBDC4B3F6D8A /* HEVCFrame.swift in Sources */ = {isa = PBXBuildFile; fileRef = 288C39FFAC32694BC2404B9F /* HEVCFrame.swift */; };
 		8AB5792B4F6432D943ECEE0C /* WorkflowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 229628EE8244E1DB2F8C51CC /* WorkflowTests.swift */; };
 		949ACD1DBA526185502BA611 /* WorkflowEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 996A3CD21A462D62DA11922D /* WorkflowEngine.swift */; };
@@ -41,17 +44,20 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		14D694DB1B0BE39600060AF8 /* MediaPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreviewView.swift; sourceTree = "<group>"; };
 		199C5C00E62381B3F8BD0899 /* VideoFormatTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoFormatTests.swift; sourceTree = "<group>"; };
 		229628EE8244E1DB2F8C51CC /* WorkflowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkflowTests.swift; sourceTree = "<group>"; };
 		288C39FFAC32694BC2404B9F /* HEVCFrame.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HEVCFrame.swift; sourceTree = "<group>"; };
 		2A7F9CFEF990EAA3D7028921 /* LunaVideoFormat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LunaVideoFormat.swift; sourceTree = "<group>"; };
 		2BE2DB07F7EB9E39ED666F3E /* AppSigningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppSigningTests.swift; sourceTree = "<group>"; };
 		434443BB69E98CF5DB8F8713 /* MP4Headers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MP4Headers.swift; sourceTree = "<group>"; };
+		5466716A8200B7B7E135D97E /* MediaPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreviewTests.swift; sourceTree = "<group>"; };
 		557D3BEA4B4332B4D8F55731 /* DeviceService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceService.swift; sourceTree = "<group>"; };
 		596C7E2FAC4E3031C4668E09 /* LunaBuddyTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LunaBuddyTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		5B8324B5DCDB5A4CAE3D45D3 /* MediaPreparer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreparer.swift; sourceTree = "<group>"; };
 		63610F0DBFB6266EDF31908F /* BuddyModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuddyModel.swift; sourceTree = "<group>"; };
 		66B26F1C0FD4E50C2571A976 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		6E13C052F4F6E387C3187305 /* MediaPreviewLoader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPreviewLoader.swift; sourceTree = "<group>"; };
 		803ECD353E7956BE623A04B1 /* LunaCameraMetadata.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LunaCameraMetadata.swift; sourceTree = "<group>"; };
 		822A2B341140EB1B0ECF68BB /* CaptureDate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureDate.swift; sourceTree = "<group>"; };
 		8F36440721FE7E2A473F923D /* LunaBuddyApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LunaBuddyApp.swift; sourceTree = "<group>"; };
@@ -113,6 +119,7 @@
 			isa = PBXGroup;
 			children = (
 				2BE2DB07F7EB9E39ED666F3E /* AppSigningTests.swift */,
+				5466716A8200B7B7E135D97E /* MediaPreviewTests.swift */,
 				199C5C00E62381B3F8BD0899 /* VideoFormatTests.swift */,
 				229628EE8244E1DB2F8C51CC /* WorkflowTests.swift */,
 			);
@@ -144,6 +151,7 @@
 				63610F0DBFB6266EDF31908F /* BuddyModel.swift */,
 				D0FB362A1831E4394AA79F76 /* BuddyWindow.swift */,
 				8F36440721FE7E2A473F923D /* LunaBuddyApp.swift */,
+				14D694DB1B0BE39600060AF8 /* MediaPreviewView.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -156,6 +164,7 @@
 				96122FBBE8569EC46FF4D5B2 /* LunaVideo.swift */,
 				2A7F9CFEF990EAA3D7028921 /* LunaVideoFormat.swift */,
 				5B8324B5DCDB5A4CAE3D45D3 /* MediaPreparer.swift */,
+				6E13C052F4F6E387C3187305 /* MediaPreviewLoader.swift */,
 				434443BB69E98CF5DB8F8713 /* MP4Headers.swift */,
 			);
 			path = Media;
@@ -276,6 +285,8 @@
 				C25409057F0D908CDD51C68C /* LunaVideoFormat.swift in Sources */,
 				3132385800083A949D12A16E /* MP4Headers.swift in Sources */,
 				3C27CF3BBC47CE673445EFA4 /* MediaPreparer.swift in Sources */,
+				4BECEF57D1D07CEF080A885B /* MediaPreviewLoader.swift in Sources */,
+				6DCF437683F3EBD4A1AEFFFF /* MediaPreviewView.swift in Sources */,
 				98D34A18F77BD06618BAE645 /* PhotosService.swift in Sources */,
 				949ACD1DBA526185502BA611 /* WorkflowEngine.swift in Sources */,
 				A297FB08F62306C37FD63BA6 /* WorkflowModels.swift in Sources */,
@@ -287,6 +298,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				F9C741B886432BEE6D51805E /* AppSigningTests.swift in Sources */,
+				64ADD506DE31B3108C8D1312 /* MediaPreviewTests.swift in Sources */,
 				6B498A3F528730601353905D /* VideoFormatTests.swift in Sources */,
 				8AB5792B4F6432D943ECEE0C /* WorkflowTests.swift in Sources */,
 			);

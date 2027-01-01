@@ -69,9 +69,25 @@ struct DeviceService: Sendable {
         let current = try recheck(camera, on: volume)
         let after = try checkedFile(stamp, name: name, in: current)
         guard before.sameRevision(as: after) else { throw DeviceError.fileChanged(stamp.path) }
-        return current.root.appendingPathComponent(Self.cameraComponents[0], isDirectory: true)
-            .appendingPathComponent(Self.cameraComponents[1], isDirectory: true)
-            .appendingPathComponent(name, isDirectory: false)
+        return Self.mediaURL(name, in: current)
+    }
+
+    /// For read-only covers and repeated preview checks of an already scanned original.
+    /// Use a descriptor-relative stat instead of enumerating every directory entry per row.
+    func previewURL(for stamp: FileStamp, on volume: LunaVolume) throws -> URL {
+        let name = try Self.checkedName(for: stamp)
+        guard Self.mediaKind(of: name) != nil else { throw DeviceError.unsafePath(stamp.path) }
+        let camera = try checkedCamera(for: volume)
+        _ = try checkedStamp(stamp, name: name, in: camera)
+        return Self.mediaURL(name, in: camera)
+    }
+
+    func checkPreviewVolume(_ volume: LunaVolume) throws {
+        _ = try checkedCamera(for: volume)
+    }
+
+    private static func mediaURL(_ name: String, in camera: CameraDirectory) -> URL {
+        camera.root.appendingPathComponent(cameraPath, isDirectory: true).appendingPathComponent(name, isDirectory: false)
     }
 
     func fingerprint(_ stamp: FileStamp, on volume: LunaVolume) throws -> String {
@@ -137,6 +153,10 @@ struct DeviceService: Sendable {
                 throw DeviceError.originalStillPresent(stamp.path)
             }
         }
+        return try checkedStamp(stamp, name: name, in: camera)
+    }
+
+    private func checkedStamp(_ stamp: FileStamp, name: String, in camera: CameraDirectory) throws -> stat {
         guard let info = try camera.regularFile(named: name),
               info.st_size == stamp.size, info.modificationDate == stamp.modified else {
             throw DeviceError.fileChanged(stamp.path)

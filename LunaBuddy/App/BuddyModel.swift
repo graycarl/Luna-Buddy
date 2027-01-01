@@ -9,7 +9,7 @@ final class BuddyModel {
         var title: String {
             switch self {
             case .device: "检查设备连接"
-            case .scan: "检查新增文件"
+            case .scan: "预览并选片"
             case .prepare: "准备待导入文件"
             case .photos: "导入照片图库"
             case .delete: "清理设备"
@@ -23,6 +23,10 @@ final class BuddyModel {
     private(set) var volumes: [LunaVolume] = []
     private(set) var volume: LunaVolume?
     private(set) var report: ScanReport?
+    private(set) var previewed: MediaPreviewSource?
+    private(set) var previewVolumeUnavailable = false
+    private(set) var needsRescan = false
+    private var scanID = UUID()
     var selection = Set<String>()
     var error: String?
     var notice: String?
@@ -46,6 +50,11 @@ final class BuddyModel {
         }
     }
 
+    init(engine: WorkflowEngine) {
+        self.engine = engine
+        reload()
+    }
+
     var step: Step {
         if let batch {
             if batch.fullyImported && batch.stageCleaned { return .delete }
@@ -65,6 +74,28 @@ final class BuddyModel {
     var unpreparedCount: Int { batch?.items.filter { $0.phase == .unprepared }.count ?? 0 }
     var connectedToBatch: Bool { volume != nil && volume?.id == batch?.volumeID }
     var stagedURL: URL? { batch.flatMap { engine?.store.stagedDirectory($0.id) } }
+
+    var previewLoader: MediaPreviewLoader? { engine.map { MediaPreviewLoader(device: $0.device) } }
+    var canReviewSelection: Bool { !busy && !needsRescan && !chosen.isEmpty }
+
+    func previewSource(for item: ScannedMedia) -> MediaPreviewSource? {
+        guard let volume, !needsRescan, !busy, step == .scan else { return nil }
+        return MediaPreviewSource(scanID: scanID, volume: volume, item: item)
+    }
+
+    func inspect(_ item: ScannedMedia) {
+        guard report?.candidates.contains(item) == true else { return }
+        previewed = previewSource(for: item)
+    }
+
+    func previewVolumeDidUnmount(at root: URL) {
+        guard batch == nil, volume?.root.standardizedFileURL.path == root.standardizedFileURL.path else { return }
+        previewed = nil
+        previewVolumeUnavailable = true
+        needsRescan = true
+        reviewSelection = false
+        scanID = UUID()
+    }
 
     func refreshDevices() {
         run("正在检查 USB 设备…") { model, engine in
@@ -86,6 +117,7 @@ final class BuddyModel {
         self.volume = volume
         selection = []
         report = nil
+        previewVolumeUnavailable = false
         scan()
     }
 
@@ -93,30 +125,65 @@ final class BuddyModel {
         guard !busy, batch == nil else { return }
         volume = nil
         report = nil
+        previewed = nil
         selection = []
         reviewSelection = false
         refreshDevices()
     }
 
     func scan() {
-        guard let volume, batch == nil else { return }
+        guard let volume, batch == nil, !busy else { return }
         reviewSelection = false
+        previewed = nil
+        needsRescan = true
+        let request = UUID()
+        scanID = request
+        let selectedStamps = Set(chosen.map(\.source))
         run("正在检查设备上的照片和视频…", cancellable: true) { model, engine in
-            model.report = nil
-            let scanned = try await engine.scan(volume)
+            let found = try await engine.discover()
+            try Task.checkCancellation()
+            guard model.scanID == request else { throw CancellationError() }
+            model.volumes = found
+            guard let current = found.first(where: { $0.id == volume.id }) else {
+                model.previewVolumeDidUnmount(at: volume.root)
+                return
+            }
+            // Reconnection may assign the same Luna a new mount path. Keep matching checks on rescan.
+            if model.volume != current { model.previewVolumeUnavailable = true }
+            model.volume = current
+            let scanned: ScanReport
+            do {
+                scanned = try await engine.scan(current)
+            } catch DeviceError.volumeChanged {
+                model.previewVolumeDidUnmount(at: current.root)
+                return
+            }
+            try Task.checkCancellation()
+            guard model.scanID == request else { throw CancellationError() }
             model.report = scanned
-            model.selection.formIntersection(scanned.candidates.map(\.id))
+            model.selection = Set(scanned.candidates.filter { selectedStamps.contains($0.source) }.map(\.id))
+            model.previewVolumeUnavailable = false
+            model.needsRescan = false
         }
     }
 
-    func review() { if !busy, !chosen.isEmpty { reviewSelection = true } }
+    func review() {
+        guard step == .scan, canReviewSelection else { return }
+        previewed = nil
+        reviewSelection = true
+    }
     func backToScan() { if !busy, batch == nil { reviewSelection = false } }
 
     func prepare() {
-        guard let volume else { return }
+        guard let volume, step == .prepare, batch != nil || !needsRescan else { return }
         let picked = chosen
         let previous = batch?.id
+        let scanned = scanID
         run("正在准备文件…", cancellable: true) { model, engine in
+            if previous == nil {
+                try Task.checkCancellation()
+                guard model.scanID == scanned, !model.needsRescan else { throw CancellationError() }
+            }
             let id = try previous ?? engine.start(volume: volume, selected: picked)
             model.reload()
             try await engine.prepare(id, volume: volume, progress: model.progressReporter())
