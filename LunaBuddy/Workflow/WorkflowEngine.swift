@@ -75,6 +75,7 @@ struct WorkflowEngine: Sendable {
     }
 
     @concurrent func prepare(_ id: UUID, volume: LunaVolume,
+                            itemRecorded: @Sendable () async -> Void = {},
                             progress: @escaping @Sendable (String, Double) -> Void) async throws {
         let batch = try store.batch(id)
         guard batch.volumeID == volume.id else { throw WorkflowError.wrongDevice }
@@ -125,6 +126,8 @@ struct WorkflowEngine: Sendable {
             } catch {
                 try store.changeItem(id, item.id) { $0.problem = error.localizedDescription }
             }
+            // Publish only after the final size or failure has been saved to the journal.
+            await itemRecorded()
         }
     }
 

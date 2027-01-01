@@ -186,7 +186,8 @@ final class BuddyModel {
             }
             let id = try previous ?? engine.start(volume: volume, selected: picked)
             model.reload()
-            try await engine.prepare(id, volume: volume, progress: model.progressReporter())
+            try await engine.prepare(id, volume: volume, itemRecorded: { await model.reload() },
+                                     progress: model.progressReporter())
         }
     }
 
