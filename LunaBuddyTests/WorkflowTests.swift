@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 @testable import LunaBuddy
 
@@ -91,6 +92,36 @@ struct WorkflowTests {
         #expect(replaced.candidates.count == 1)
     }
 
+    @Test func scanReportsByteProgressWhileMatchingAnAlreadyImportedVideo() async throws {
+        let fixture = try Fixture()
+        let engine = fixture.engine
+        let video = try fixture.write("VID_001.mp4", "placeholder")
+        try Data(repeating: 0x71, count: 3 * 1024 * 1024).write(to: video)
+        let firstScan = try await engine.scan(fixture.volume)
+        let batch = try engine.start(volume: fixture.volume, selected: firstScan.candidates)
+        try await engine.prepare(batch, volume: fixture.volume) { _, _ in }
+        try await engine.importPrepared(batch) { _, _ in }
+        try engine.close(batch)
+        _ = try fixture.write("IMG_002.jpg", "new photo")
+
+        let events = ScanProgressEvents()
+        let secondScan = try await engine.scan(fixture.volume) { name, fraction in
+            events.values.withLock { $0.append((name, fraction)) }
+        }
+        let reported = events.values.withLock { $0 }
+        #expect(reported.map(\.1) == [0, 1.0 / 3, 2.0 / 3, 1])
+        #expect(reported.allSatisfy { $0.0.contains("VID_001.mp4") })
+        #expect(secondScan.alreadyRecorded == 1)
+        #expect(secondScan.candidates.map(\.source.name) == ["IMG_002.jpg"])
+
+        let cancelled = Task {
+            try await engine.scan(fixture.volume) { _, fraction in
+                if fraction == 1 { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+    }
+
     @Test func willNotDeleteAfterAssetDisappearsOrSourceIsReplaced() async throws {
         let fixture = try Fixture()
         let original = try fixture.write("IMG_001.jpg", "one")
@@ -169,6 +200,10 @@ struct WorkflowTests {
         #expect(try fixture.engine.store.batch(batch).stageCleaned)
         #expect(await fixture.photos.attempts == 3)
     }
+}
+
+private final class ScanProgressEvents: Sendable {
+    let values = Mutex<[(String, Double)]>([])
 }
 
 private final class Fixture: Sendable {

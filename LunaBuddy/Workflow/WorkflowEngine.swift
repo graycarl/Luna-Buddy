@@ -49,21 +49,36 @@ struct WorkflowEngine: Sendable {
         }
     }
 
-    @concurrent func scan(_ volume: LunaVolume) async throws -> ScanReport {
+    @concurrent func scan(_ volume: LunaVolume,
+                          progress: @escaping @Sendable (String, Double) -> Void = { _, _ in }) async throws -> ScanReport {
         let scanned = try device.scan(volume)
         let history = store.snapshot().batches.filter { $0.volumeID == volume.id }.flatMap(\.items)
             .filter { $0.phase == .pending || $0.phase == .imported }
         let index = Dictionary(grouping: history, by: { $0.source.path })
-        var new: [ScannedMedia] = []
-        for item in scanned.media {
+        let reviewed = try scanned.media.map { item -> (ScannedMedia, [BatchItem]) in
             try Task.checkCancellation()
-            let possible = (index[item.source.path] ?? []).filter { $0.source.size == item.source.size }
-            if !possible.isEmpty {
-                let hash = try device.fingerprint(item.source, on: volume)
-                if possible.contains(where: { $0.sourceHash == hash || ($0.sourceHash == nil && $0.source == item.source) }) { continue }
-            }
-            new.append(item)
+            return (item, (index[item.source.path] ?? []).filter { $0.source.size == item.source.size })
         }
+        let checkCount = reviewed.count { !$0.1.isEmpty }
+        var checked = 0
+        var new: [ScannedMedia] = []
+        for (item, possible) in reviewed {
+            try Task.checkCancellation()
+            guard !possible.isEmpty else { new.append(item); continue }
+            checked += 1
+            let label = "正在与入库记录比对（\(checked)/\(checkCount)）· \(item.source.name)"
+            let size = Double(max(1, item.source.size))
+            progress(label, 0)
+            let hash = try device.fingerprint(item.source, on: volume) { read in
+                let fraction = Double(read) / size
+                if fraction < 1 { progress(label, fraction) }
+            }
+            if !possible.contains(where: { $0.sourceHash == hash || ($0.sourceHash == nil && $0.source == item.source) }) {
+                new.append(item)
+            }
+            progress(label, 1)
+        }
+        try Task.checkCancellation()
         return ScanReport(candidates: new, ignored: scanned.ignoredCount, alreadyRecorded: scanned.media.count - new.count)
     }
 
