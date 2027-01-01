@@ -452,7 +452,7 @@ struct BuddyWindow: View {
             ForEach(batch.items) { item in
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        mediaRow(item.source, kind: item.kind, outputSize: item.outputSize, showsComparison: true)
+                        mediaRow(item.source, kind: item.kind, outputSize: item.outputSize)
                         Text(status(item, batchClosed: batch.closed)).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     }
                     if let problem = item.problem {
@@ -486,8 +486,7 @@ struct BuddyWindow: View {
         }
     }
 
-    private func mediaRow(_ stamp: FileStamp, kind: MediaKind,
-                          outputSize: Int64? = nil, showsComparison: Bool = false) -> some View {
+    private func mediaRow(_ stamp: FileStamp, kind: MediaKind, outputSize: Int64? = nil) -> some View {
         let original = bytes(stamp.size)
         let output = outputSize.map { bytes($0) }
         return HStack(spacing: 9) {
@@ -495,14 +494,10 @@ struct BuddyWindow: View {
                 .accessibilityHidden(true)
             Text(stamp.name).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 5)
-            if showsComparison {
-                Text("\(original) → \(output ?? "—")")
-                    .accessibilityLabel("原始大小 \(original)，成品大小 \(output ?? "未知")")
-                    .help("原始大小 → 成品大小")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
-            } else {
-                Text(original).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
+            Text("\(original) → \(output ?? "—")")
+                .accessibilityLabel("原始大小 \(original)，成品大小 \(output ?? "未知")")
+                .help("原始大小 → 成品大小")
+                .font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
         }
     }
 

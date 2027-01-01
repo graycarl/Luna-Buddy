@@ -168,6 +168,45 @@ struct WorkflowTests {
         #expect(!fixture.exists(proxy))
     }
 
+    @Test @MainActor func showsPreparedSizeWhileLaterFilesAreStillBeingPrepared() async throws {
+        let (resumeSecond, gate) = AsyncStream<Void>.makeStream()
+        defer { gate.finish() }
+        let fixture = try Fixture(media: FakePreparation { source in
+            guard source.lastPathComponent == "VID_002.mp4" else { return }
+            for await _ in resumeSecond { break }
+        })
+        _ = try fixture.write("VID_001.mp4", "large video source")
+        _ = try fixture.write("VID_002.mp4", "another video source")
+        let model = BuddyModel(engine: fixture.engine)
+
+        func waitUntil(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !condition(), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try #require(condition())
+        }
+
+        model.connect(fixture.volume)
+        try await waitUntil { !model.busy }
+        let items = try #require(model.report?.candidates)
+        model.selection = Set(items.map(\.id))
+        model.review()
+        model.prepare()
+        try await waitUntil { model.activity == "VID_002.mp4" }
+
+        #expect(model.busy)
+        #expect(model.step == .prepare)
+        #expect(model.batch?.items.map(\.phase) == [.prepared, .unprepared])
+        #expect(model.batch?.items.map(\.outputSize) == [7, nil])
+        #expect(model.batch?.items.first?.source.size == 18)
+
+        gate.finish()
+        try await waitUntil { !model.busy }
+        #expect(model.step == .photos)
+        #expect(model.batch?.items.map(\.outputSize) == [7, 7])
+    }
+
     @Test func recordsActualOutputSizeAndRecoversLegacyRowsFromVerifiedStaging() async throws {
         let fixture = try Fixture()
         _ = try fixture.write("VID_001.mp4", "large video source")
@@ -218,7 +257,7 @@ private final class Fixture: Sendable {
     let photos: FakePhotos
     let engine: WorkflowEngine
 
-    init(behavior: FakePhotos.Behavior = .success) throws {
+    init(behavior: FakePhotos.Behavior = .success, media: any PreparingMedia = FakePreparation()) throws {
         let project = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
         root = project.appendingPathComponent(".build/integration-tests/\(UUID().uuidString)", isDirectory: true)
         let mount = root.appendingPathComponent("CameraMount", isDirectory: true)
@@ -228,7 +267,7 @@ private final class Fixture: Sendable {
         self.volume = volume
         photos = FakePhotos(behavior: behavior)
         let store = try LedgerStore(root: root.appendingPathComponent("ImportedState", isDirectory: true))
-        engine = WorkflowEngine(store: store, device: .init(volumeLookup: { [volume] }), media: FakePreparation(), photos: photos)
+        engine = WorkflowEngine(store: store, device: .init(volumeLookup: { [volume] }), media: media, photos: photos)
     }
 
     deinit { try? FileManager.default.removeItem(at: root) }
@@ -248,8 +287,11 @@ private final class Fixture: Sendable {
 }
 
 private struct FakePreparation: PreparingMedia {
+    var beforePreparing: @Sendable (URL) async -> Void = { _ in }
+
     func prepare(kind: MediaKind, source: URL, destination: URL,
                  progress: @escaping @Sendable (Double) -> Void) async throws {
+        await beforePreparing(source)
         if kind == .video {
             try Data("encoded".utf8).write(to: destination)
         } else {
