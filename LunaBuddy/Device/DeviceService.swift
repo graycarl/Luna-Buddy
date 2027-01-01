@@ -90,9 +90,8 @@ struct DeviceService: Sendable {
         camera.root.appendingPathComponent(cameraPath, isDirectory: true).appendingPathComponent(name, isDirectory: false)
     }
 
-    func fingerprint(_ stamp: FileStamp, on volume: LunaVolume,
-                     bytesRead: ((Int64) -> Void)? = nil) throws -> String {
-        try withHashedFile(stamp, on: volume, bytesRead: bytesRead) { digest, _, _ in digest }
+    func fingerprint(_ stamp: FileStamp, on volume: LunaVolume) throws -> String {
+        try withHashedFile(stamp, on: volume) { digest, _, _ in digest }
     }
 
     /// Reconcile an already confirmed, interrupted deletion. A changed entry or
@@ -167,7 +166,7 @@ struct DeviceService: Sendable {
 
     private func withHashedFile<Result>(
         _ stamp: FileStamp, on volume: LunaVolume, deleting: Bool = false,
-        bytesRead: ((Int64) -> Void)? = nil, _ action: (String, CameraDirectory, String) throws -> Result
+        _ action: (String, CameraDirectory, String) throws -> Result
     ) throws -> Result {
         let name = try Self.checkedName(for: stamp)
         let camera = try checkedCamera(for: volume)
@@ -177,7 +176,7 @@ struct DeviceService: Sendable {
         guard try before.sameRevision(as: CameraDirectory.status(of: fd, path: stamp.path)) else {
             throw DeviceError.fileChanged(stamp.path)
         }
-        let digest = try Self.hash(fd: fd, stamp: stamp, bytesRead: bytesRead)
+        let digest = try Self.hash(fd: fd, stamp: stamp)
         let current = try recheck(camera, on: volume)
         guard try before.sameRevision(as: CameraDirectory.status(of: fd, path: stamp.path)) else {
             throw DeviceError.fileChanged(stamp.path)
@@ -187,7 +186,7 @@ struct DeviceService: Sendable {
         return try action(digest, current, name)
     }
 
-    private static func hash(fd: Int32, stamp: FileStamp, bytesRead: ((Int64) -> Void)?) throws -> String {
+    private static func hash(fd: Int32, stamp: FileStamp) throws -> String {
         var hasher = SHA256()
         var buffer = [UInt8](repeating: 0, count: 1024 * 1024)
         var remaining = stamp.size
@@ -208,7 +207,6 @@ struct DeviceService: Sendable {
                 hasher.update(bufferPointer: UnsafeRawBufferPointer(rebasing: bytes.prefix(count)))
             }
             remaining -= Int64(count)
-            bytesRead?(stamp.size - remaining)
         }
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }

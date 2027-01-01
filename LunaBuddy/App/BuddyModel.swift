@@ -153,7 +153,7 @@ final class BuddyModel {
             model.volume = current
             let scanned: ScanReport
             do {
-                scanned = try await engine.scan(current, progress: model.progressReporter())
+                scanned = try await engine.scan(current)
             } catch DeviceError.volumeChanged {
                 model.previewVolumeDidUnmount(at: current.root)
                 return
@@ -238,15 +238,7 @@ final class BuddyModel {
         }
     }
 
-    func cancel() {
-        guard canCancel else { return }
-        task?.cancel()
-        if step == .scan {
-            canCancel = false
-            progress = nil
-            activity = "正在停止扫描，等待当前设备读取返回…"
-        }
-    }
+    func cancel() { if canCancel { task?.cancel() } }
 
     private func reload() {
         let records = engine?.store.snapshot()
@@ -296,7 +288,7 @@ final class BuddyModel {
         return { [weak self] name, fraction in
             guard throttle.accept(name, fraction) else { return }
             Task { @MainActor [weak self] in
-                guard let self, self.operation == id, self.task?.isCancelled == false else { return }
+                guard let self, self.operation == id else { return }
                 self.activity = name
                 self.progress = min(1, max(0, fraction))
             }

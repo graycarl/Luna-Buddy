@@ -1,5 +1,4 @@
 import Foundation
-import Synchronization
 import Testing
 @testable import LunaBuddy
 
@@ -76,7 +75,7 @@ struct WorkflowTests {
         #expect(await fixture.photos.attempts == 1)
     }
 
-    @Test func keepsAlreadyImportedFilesOutOfLaterScansWithoutAssumingSameNameMeansSameFile() async throws {
+    @Test func changeInModificationTimeAloneListsTheOriginalAsNew() async throws {
         let fixture = try Fixture()
         let original = try fixture.write("IMG_001.jpg", "one")
         let selection = try await fixture.engine.scan(fixture.volume).candidates
@@ -87,44 +86,54 @@ struct WorkflowTests {
         let previous = try await fixture.engine.scan(fixture.volume)
         #expect(previous.candidates.isEmpty)
         #expect(previous.alreadyRecorded == 1)
-        try Data("two".utf8).write(to: original)
-        let replaced = try await fixture.engine.scan(fixture.volume)
-        #expect(replaced.candidates.count == 1)
+
+        let modified = try #require(selection.first).source.modified.addingTimeInterval(60)
+        try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: original.path)
+        let rescanned = try await fixture.engine.scan(fixture.volume)
+        #expect(rescanned.candidates.map(\.source.name) == ["IMG_001.jpg"])
+        #expect(rescanned.alreadyRecorded == 0)
     }
 
-    @Test func scanReportsByteProgressWhileMatchingAnAlreadyImportedVideo() async throws {
+    @Test func scanUsesFileMetadataAndVolumeIdentityInsteadOfContent() async throws {
         let fixture = try Fixture()
         let engine = fixture.engine
-        let video = try fixture.write("VID_001.mp4", "placeholder")
-        try Data(repeating: 0x71, count: 3 * 1024 * 1024).write(to: video)
-        let firstScan = try await engine.scan(fixture.volume)
-        let batch = try engine.start(volume: fixture.volume, selected: firstScan.candidates)
+        let video = try fixture.write("VID_001.mp4", "original")
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: video.path)
+        let initial = try await engine.scan(fixture.volume)
+        let batch = try engine.start(volume: fixture.volume, selected: initial.candidates)
         try await engine.prepare(batch, volume: fixture.volume) { _, _ in }
         try await engine.importPrepared(batch) { _, _ in }
         try engine.close(batch)
-        _ = try fixture.write("IMG_002.jpg", "new photo")
 
-        let events = ScanProgressEvents()
-        let secondScan = try await engine.scan(fixture.volume) { name, fraction in
-            events.values.withLock { $0.append((name, fraction)) }
-        }
-        let reported = events.values.withLock { $0 }
-        #expect(reported.map(\.1) == [0, 1.0 / 3, 2.0 / 3, 1])
-        #expect(reported.allSatisfy { $0.0.contains("VID_001.mp4") })
-        #expect(secondScan.alreadyRecorded == 1)
-        #expect(secondScan.candidates.map(\.source.name) == ["IMG_002.jpg"])
+        // Different bytes, identical scan metadata. It stays recorded on only the same volume.
+        try Data("replaced".utf8).write(to: video)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: video.path)
+        let sameVolume = try await engine.scan(fixture.volume)
+        #expect(sameVolume.alreadyRecorded == 1)
+        #expect(sameVolume.candidates.isEmpty)
 
-        let cancelled = Task {
-            try await engine.scan(fixture.volume) { _, fraction in
-                if fraction == 1 { withUnsafeCurrentTask { $0?.cancel() } }
-            }
-        }
-        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        let otherVolume = LunaVolume(id: "other-volume", root: fixture.volume.root, name: fixture.volume.name)
+        let otherEngine = WorkflowEngine(store: engine.store, device: DeviceService(volumeLookup: { [otherVolume] }))
+        let otherScan = try await otherEngine.scan(otherVolume)
+        #expect(otherScan.candidates == initial.candidates)
+        #expect(otherScan.alreadyRecorded == 0)
+
+        try FileManager.default.moveItem(at: video, to: video.deletingLastPathComponent().appendingPathComponent("VID_002.mp4"))
+        let moved = try await engine.scan(fixture.volume)
+        #expect(moved.candidates.map(\.source.name) == ["VID_002.mp4"])
+
+        try Data("different size".utf8).write(to: video)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: video.path)
+        let resized = try await engine.scan(fixture.volume)
+        #expect(resized.candidates.map(\.source.name) == ["VID_001.mp4", "VID_002.mp4"])
     }
 
     @Test func willNotDeleteAfterAssetDisappearsOrSourceIsReplaced() async throws {
         let fixture = try Fixture()
         let original = try fixture.write("IMG_001.jpg", "one")
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: original.path)
         let selection = try await fixture.engine.scan(fixture.volume).candidates
         let batch = try fixture.engine.start(volume: fixture.volume, selected: selection)
         try await fixture.engine.prepare(batch, volume: fixture.volume) { _, _ in }
@@ -134,8 +143,9 @@ struct WorkflowTests {
         await #expect(throws: WorkflowError.self) { try await fixture.engine.delete(preview) { _, _ in } }
         #expect(fixture.exists(original))
         await fixture.photos.resolve()
-        try Data("modified".utf8).write(to: original)
-        await #expect(throws: (any Error).self) { try await fixture.engine.delete(preview) { _, _ in } }
+        try Data("two".utf8).write(to: original)
+        try FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: original.path)
+        await #expect(throws: WorkflowError.self) { try await fixture.engine.delete(preview) { _, _ in } }
         #expect(fixture.exists(original))
     }
 
@@ -200,10 +210,6 @@ struct WorkflowTests {
         #expect(try fixture.engine.store.batch(batch).stageCleaned)
         #expect(await fixture.photos.attempts == 3)
     }
-}
-
-private final class ScanProgressEvents: Sendable {
-    let values = Mutex<[(String, Double)]>([])
 }
 
 private final class Fixture: Sendable {

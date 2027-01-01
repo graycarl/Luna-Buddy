@@ -325,10 +325,7 @@ struct BuddyWindow: View {
         HStack(spacing: 9) {
             if model.busy {
                 if let progress = model.progress {
-                    ProgressView(value: progress).frame(width: 90).accessibilityLabel("当前文件进度")
-                    Text(progress, format: .percent.precision(.fractionLength(0)).rounded(rule: .down))
-                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary).fixedSize()
-                        .accessibilityHidden(true)
+                    ProgressView(value: progress).frame(width: 105).accessibilityLabel("当前文件进度")
                 } else {
                     ProgressView().controlSize(.small)
                 }
