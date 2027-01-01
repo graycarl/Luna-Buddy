@@ -1,5 +1,6 @@
-import AVFoundation
+import AVKit
 import ImageIO
+import SwiftUI
 import Synchronization
 import Testing
 import UniformTypeIdentifiers
@@ -182,6 +183,51 @@ struct MediaPreviewTests {
         #expect(asset.url.standardizedFileURL == file.standardizedFileURL)
         let cover = try await MediaThumbnailQueue().image(for: source, using: fixture.loader)
         #expect(cover.width == 64 && cover.height == 48)
+    }
+
+    @Test @MainActor func selectingVideoMountsAPausedNativePlayerAndSwitchingDetachesIt() async throws {
+        let fixture = try PreviewFixture()
+        try fixture.writePhoto("IMG_001.jpg")
+        let video = fixture.url("VID_001.mp4")
+        try await writeVideo(to: video)
+        let model = BuddyModel(engine: fixture.engine)
+        model.connect(fixture.volume)
+        try await waitForScan(model)
+        let items = try #require(model.report?.candidates)
+        let photoItem = try #require(items.first { $0.kind == .photo })
+        let videoItem = try #require(items.first { $0.kind == .video })
+
+        let host = NSHostingView(rootView: BuddyWindow(model: model))
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 990, height: 690),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        model.inspect(videoItem)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while firstPlayerView(in: host) == nil, ContinuousClock.now < deadline {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let native = try #require(firstPlayerView(in: host))
+        let player = try #require(native.player)
+        let asset = try #require(player.currentItem?.asset as? AVURLAsset)
+        #expect(asset.url.standardizedFileURL == video.standardizedFileURL)
+        #expect(native.controlsStyle == .inline)
+        #expect(player.rate == 0)
+        #expect(model.selection.isEmpty)
+
+        model.inspect(photoItem)
+        let switchDeadline = ContinuousClock.now + .seconds(5)
+        while native.player != nil || player.currentItem != nil, ContinuousClock.now < switchDeadline {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(native.player == nil)
+        #expect(player.currentItem == nil)
+    }
+
+    @MainActor private func firstPlayerView(in view: NSView) -> AVPlayerView? {
+        (view as? AVPlayerView) ?? view.subviews.lazy.compactMap { firstPlayerView(in: $0) }.first
     }
 
     @MainActor private func waitForScan(_ model: BuddyModel) async throws {

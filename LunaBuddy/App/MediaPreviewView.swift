@@ -57,7 +57,7 @@ struct MediaPreviewView: View {
                     Image(image, scale: 1, label: Text(source.item.source.name))
                         .resizable().interpolation(.high).scaledToFit()
                 case .video(let player):
-                    VideoPlayer(player: player)
+                    NativeVideoPreview(player: player)
                 case .unavailable(let hint):
                     ContentUnavailableView("无法预览", systemImage: "exclamationmark.triangle", description: Text(hint))
                 }
@@ -130,5 +130,29 @@ struct MediaPreviewView: View {
             player.pause()
             player.replaceCurrentItem(with: nil)
         }
+    }
+}
+
+/// Use AppKit directly: the AVKit SwiftUI overlay can abort while mounting VideoPlayer.
+private struct NativeVideoPreview: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVPlayerView {
+        let view = AVPlayerView()
+        view.controlsStyle = .inline
+        view.videoGravity = .resizeAspect
+        view.showsFullScreenToggleButton = false
+        view.allowsPictureInPicturePlayback = false
+        view.player = player
+        return view
+    }
+
+    func updateNSView(_ view: AVPlayerView, context: Context) {
+        if view.player !== player { view.player = player }
+    }
+
+    static func dismantleNSView(_ view: AVPlayerView, coordinator: ()) {
+        view.player?.pause()
+        view.player = nil
     }
 }
