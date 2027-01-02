@@ -36,8 +36,11 @@ final class BuddyModel {
     private(set) var progress: Double?
     private(set) var activity = ""
     private(set) var reviewSelection = false
+    @ObservationIgnored let previewReads = MediaPreviewReads()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var operation: UUID?
+    @ObservationIgnored private var ejecting: (target: LunaVolume, request: DeviceEjectRequest)?
+    @ObservationIgnored private var sawEjectUnmount = false
 
     init() {
         // Hosted integration tests use isolated ledgers under the project fixture root.
@@ -77,6 +80,8 @@ final class BuddyModel {
 
     var previewLoader: MediaPreviewLoader? { engine.map { MediaPreviewLoader(device: $0.device) } }
     var canReviewSelection: Bool { !busy && !needsRescan && !chosen.isEmpty }
+    var ejectTarget: LunaVolume? { batch == nil && previewVolumeUnavailable ? nil : volume }
+    var canEjectDevice: Bool { engine != nil && ejectTarget != nil && !busy && removalPreview == nil }
 
     func previewSource(for item: ScannedMedia) -> MediaPreviewSource? {
         guard let volume, !needsRescan, !busy, step == .scan else { return nil }
@@ -89,12 +94,101 @@ final class BuddyModel {
     }
 
     func previewVolumeDidUnmount(at root: URL) {
-        guard batch == nil, volume?.root.standardizedFileURL.path == root.standardizedFileURL.path else { return }
+        guard batch == nil, let volume, sameMount(volume.root, root) else { return }
         previewed = nil
         previewVolumeUnavailable = true
         needsRescan = true
         reviewSelection = false
         scanID = UUID()
+    }
+
+    func volumeDidUnmount(at root: URL) {
+        if let ejecting, sameMount(ejecting.target.root, root) {
+            // Before submission this invalidates the request; after submission only the system reply determines success.
+            ejecting.request.invalidateBeforeUnmount()
+            sawEjectUnmount = true
+            return
+        }
+        volumes.removeAll { sameMount($0.root, root) }
+        guard let volume, sameMount(volume.root, root) else { return }
+        if batch == nil {
+            previewVolumeDidUnmount(at: root)
+        } else {
+            self.volume = nil
+            removalPreview = nil
+        }
+    }
+
+    func ejectDevice() {
+        guard canEjectDevice, let target = ejectTarget else { return }
+        let request = DeviceEjectRequest()
+        previewed = nil
+        ejecting = (target, request)
+        sawEjectUnmount = false
+        run("正在安全弹出设备…") { model, engine in
+            defer {
+                model.previewReads.resume()
+                model.ejecting = nil
+                model.sawEjectUnmount = false
+            }
+            guard await model.previewReads.pauseAndDrain() else {
+                if await model.invalidateEjectTargetIfNeeded(target, device: engine.device) {
+                    throw DeviceEjectError.targetChanged
+                }
+                model.error = "设备预览仍在释放，请稍后重试弹出。"
+                return
+            }
+            guard !model.sawEjectUnmount else {
+                model.clearEjectTarget(target)
+                throw DeviceEjectError.targetChanged
+            }
+            do {
+                try await engine.device.eject(target, request: request)
+            } catch {
+                let targetInvalid = switch error as? DeviceEjectError {
+                case .targetChanged, .unmountedButNotEjected, .ejectedButUnplugUnverified: true
+                default: false
+                }
+                let invalidated = await model.invalidateEjectTargetIfNeeded(target, device: engine.device,
+                                                                            knownUnavailable: targetInvalid)
+                throw invalidated && !targetInvalid ? DeviceEjectError.targetChanged : error
+            }
+            model.clearEjectTarget(target)
+            model.notice = "设备已安全弹出，可以拔下 USB。"
+        }
+    }
+
+    private func invalidateEjectTargetIfNeeded(_ target: LunaVolume, device: DeviceService,
+                                               knownUnavailable: Bool = false) async -> Bool {
+        if !knownUnavailable && !sawEjectUnmount {
+            let mounted = try? await device.isMounted(target)
+            // An unmount arriving during the lookup supersedes even a positive mount snapshot.
+            guard mounted == false || sawEjectUnmount else { return false }
+        }
+        clearEjectTarget(target)
+        return true
+    }
+
+    private func clearEjectTarget(_ target: LunaVolume) {
+        volumes.removeAll { sameConnection($0, target) }
+        guard let volume, sameConnection(volume, target) else { return }
+        self.volume = nil
+        previewed = nil
+        report = nil
+        selection = []
+        reviewSelection = false
+        previewVolumeUnavailable = false
+        needsRescan = false
+        removalPreview = nil
+        scanID = UUID()
+    }
+
+    private func sameConnection(_ lhs: LunaVolume, _ rhs: LunaVolume) -> Bool {
+        lhs.id == rhs.id && lhs.mountIdentity == rhs.mountIdentity && sameMount(lhs.root, rhs.root)
+    }
+
+    private func sameMount(_ lhs: URL, _ rhs: URL) -> Bool {
+        lhs.standardizedFileURL.path.utf8.elementsEqual(rhs.standardizedFileURL.path.utf8)
     }
 
     func refreshDevices() {
@@ -213,6 +307,7 @@ final class BuddyModel {
         removalPreview = nil
         run("正在核对设备和已导入的文件…") { model, engine in
             let preview = try await engine.previewDeletion(id, volume: volume)
+            guard model.batch?.id == id, model.volume == volume else { return }
             if preview.entries.isEmpty {
                 model.notice = "这个批次没有剩余的可清理文件。"
             } else {
@@ -222,6 +317,7 @@ final class BuddyModel {
     }
 
     func delete(_ preview: RemovalPreview) {
+        guard !busy, removalPreview?.id == preview.id, batch?.id == preview.batchID, volume == preview.volume else { return }
         removalPreview = nil
         run("正在按确认清单删除文件…") { model, engine in
             try await engine.delete(preview, progress: model.progressReporter())

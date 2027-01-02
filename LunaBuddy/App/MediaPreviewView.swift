@@ -5,6 +5,7 @@ struct MediaThumbnailView: View {
     let kind: MediaKind
     let source: MediaPreviewSource?
     let loader: MediaPreviewLoader
+    let reads: MediaPreviewReads
     @State private var image: CGImage?
 
     var body: some View {
@@ -22,9 +23,11 @@ struct MediaThumbnailView: View {
         .task(id: source) {
             image = nil
             guard let source else { return }
-            guard let thumbnail = try? await MediaThumbnailQueue.shared.image(for: source, using: loader),
-                  !Task.isCancelled else { return }
-            image = thumbnail
+            await reads.perform {
+                guard let thumbnail = try? await MediaThumbnailQueue.shared.image(for: source, using: loader),
+                      !Task.isCancelled else { return }
+                image = thumbnail
+            }
         }
         .onDisappear { image = nil }
     }
@@ -34,6 +37,7 @@ struct MediaThumbnailView: View {
 struct MediaPreviewView: View {
     let source: MediaPreviewSource
     let loader: MediaPreviewLoader
+    let reads: MediaPreviewReads
     let onVolumeUnavailable: () -> Void
 
     private enum Phase {
@@ -64,7 +68,7 @@ struct MediaPreviewView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .task { await loadAndMonitor() }
+        .task { await reads.perform { await loadAndMonitor() } }
         .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification).receive(on: RunLoop.main)) { note in
             if case .video(let player) = phase, let item = note.object as? AVPlayerItem, player.currentItem === item {
                 showFailure(PreviewError.unplayableVideo)
@@ -74,6 +78,8 @@ struct MediaPreviewView: View {
     }
 
     private func loadAndMonitor() async {
+        // The read tracker waits for this cleanup before allowing a system eject.
+        defer { stopVideo() }
         phase = .loading
         do {
             switch source.item.kind {
@@ -128,7 +134,9 @@ struct MediaPreviewView: View {
     private func stopVideo() {
         if case .video(let player) = phase {
             player.pause()
+            let asset = player.currentItem?.asset
             player.replaceCurrentItem(with: nil)
+            asset?.cancelLoading()
         }
     }
 }

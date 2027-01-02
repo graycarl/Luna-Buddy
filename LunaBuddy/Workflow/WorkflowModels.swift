@@ -6,6 +6,15 @@ struct LunaVolume: Hashable, Sendable, Identifiable {
     let id: String
     let root: URL
     let name: String
+    /// Live IOMedia registry ID, scoped to this attachment; not a ledger identity.
+    let mountIdentity: UInt64?
+
+    init(id: String, root: URL, name: String, mountIdentity: UInt64? = nil) {
+        self.id = id
+        self.root = root
+        self.name = name
+        self.mountIdentity = mountIdentity
+    }
 }
 
 struct FileStamp: Codable, Hashable, Sendable {
