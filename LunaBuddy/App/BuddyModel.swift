@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 
@@ -36,8 +37,10 @@ final class BuddyModel {
     private(set) var progress: Double?
     private(set) var activity = ""
     private(set) var reviewSelection = false
+    @ObservationIgnored private weak var previewPlayer: AVPlayer?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var operation: UUID?
+    @ObservationIgnored private var unmountGeneration = 0
 
     init() {
         // Hosted integration tests use isolated ledgers under the project fixture root.
@@ -77,6 +80,7 @@ final class BuddyModel {
 
     var previewLoader: MediaPreviewLoader? { engine.map { MediaPreviewLoader(device: $0.device) } }
     var canReviewSelection: Bool { !busy && !needsRescan && !chosen.isEmpty }
+    var canEjectDevice: Bool { engine != nil && volume != nil && !busy && removalPreview == nil }
 
     func previewSource(for item: ScannedMedia) -> MediaPreviewSource? {
         guard let volume, !needsRescan, !busy, step == .scan else { return nil }
@@ -88,8 +92,15 @@ final class BuddyModel {
         previewed = previewSource(for: item)
     }
 
+    func attachPreviewPlayer(_ player: AVPlayer, to source: MediaPreviewSource) -> Bool {
+        guard !busy, previewed == source else { return false }
+        previewPlayer?.releasePreviewItem()
+        previewPlayer = player
+        return true
+    }
+
     func previewVolumeDidUnmount(at root: URL) {
-        guard batch == nil, volume?.root.standardizedFileURL.path == root.standardizedFileURL.path else { return }
+        guard batch == nil, let volume, sameMount(volume.root, root) else { return }
         previewed = nil
         previewVolumeUnavailable = true
         needsRescan = true
@@ -97,9 +108,69 @@ final class BuddyModel {
         scanID = UUID()
     }
 
+    func volumeDidUnmount(at root: URL) {
+        unmountGeneration &+= 1
+        volumes.removeAll { sameMount($0.root, root) }
+        guard let volume, sameMount(volume.root, root) else { return }
+        if batch == nil {
+            previewVolumeDidUnmount(at: root)
+        } else {
+            self.volume = nil
+            removalPreview = nil
+        }
+    }
+
+    func ejectDevice() {
+        guard canEjectDevice, let target = volume else { return }
+        // Release playback now; macOS can decline eject if a transient preview read is still finishing.
+        previewPlayer?.releasePreviewItem()
+        previewed = nil
+        run("正在安全弹出设备…") { model, engine in
+            do {
+                try await engine.device.eject(target)
+                model.clearEjectTarget(target)
+                model.notice = "设备已安全弹出，可以拔下 USB。"
+            } catch {
+                let mounted = try? await engine.device.isMounted(target)
+                if mounted == false || model.volume == nil {
+                    model.clearEjectTarget(target)
+                    model.error = "Luna 已断开或卸载，但 macOS 未确认弹出。若设备仍连接，请在「磁盘工具」检查。"
+                } else {
+                    model.error = "未能弹出 Luna：\(error.localizedDescription) 请稍后重试；也可关闭占用设备的 Finder 预览或其他应用。"
+                }
+            }
+        }
+    }
+
+    private func clearEjectTarget(_ target: LunaVolume) {
+        volumes.removeAll { $0 == target }
+        if volume == target { clearSelection() }
+    }
+
+    private func clearSelection() {
+        volume = nil
+        report = nil
+        previewed = nil
+        selection = []
+        reviewSelection = false
+        previewVolumeUnavailable = false
+        needsRescan = false
+        removalPreview = nil
+        scanID = UUID()
+    }
+
+    private func sameMount(_ lhs: URL, _ rhs: URL) -> Bool {
+        lhs.standardizedFileURL.path.utf8.elementsEqual(rhs.standardizedFileURL.path.utf8)
+    }
+
     func refreshDevices() {
+        let generation = unmountGeneration
         run("正在检查 USB 设备…") { model, engine in
             let found = try await engine.discover()
+            guard model.unmountGeneration == generation else {
+                model.notice = "刷新期间设备连接有变化，请再刷新一次。"
+                return
+            }
             model.volumes = found
             let oldID = model.batch?.volumeID ?? model.volume?.id
             model.volume = found.first { $0.id == oldID }
@@ -123,11 +194,7 @@ final class BuddyModel {
 
     func disconnectSelection() {
         guard !busy, batch == nil else { return }
-        volume = nil
-        report = nil
-        previewed = nil
-        selection = []
-        reviewSelection = false
+        clearSelection()
         refreshDevices()
     }
 
@@ -213,6 +280,7 @@ final class BuddyModel {
         removalPreview = nil
         run("正在核对设备和已导入的文件…") { model, engine in
             let preview = try await engine.previewDeletion(id, volume: volume)
+            guard model.batch?.id == id, model.volume == volume else { return }
             if preview.entries.isEmpty {
                 model.notice = "这个批次没有剩余的可清理文件。"
             } else {
@@ -222,6 +290,7 @@ final class BuddyModel {
     }
 
     func delete(_ preview: RemovalPreview) {
+        guard !busy, removalPreview?.id == preview.id, batch?.id == preview.batchID, volume == preview.volume else { return }
         removalPreview = nil
         run("正在按确认清单删除文件…") { model, engine in
             try await engine.delete(preview, progress: model.progressReporter())

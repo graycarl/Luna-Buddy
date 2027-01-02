@@ -34,6 +34,7 @@ struct MediaThumbnailView: View {
 struct MediaPreviewView: View {
     let source: MediaPreviewSource
     let loader: MediaPreviewLoader
+    let attachPlayer: (AVPlayer) -> Bool
     let onVolumeUnavailable: () -> Void
 
     private enum Phase {
@@ -84,7 +85,12 @@ struct MediaPreviewView: View {
             case .video:
                 let asset = try await loader.video(source)
                 try Task.checkCancellation()
-                phase = .video(AVPlayer(playerItem: AVPlayerItem(asset: asset)))
+                let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                guard attachPlayer(player) else {
+                    player.releasePreviewItem()
+                    return
+                }
+                phase = .video(player)
             }
         } catch {
             guard !Task.isCancelled else { return }
@@ -126,10 +132,16 @@ struct MediaPreviewView: View {
     }
 
     private func stopVideo() {
-        if case .video(let player) = phase {
-            player.pause()
-            player.replaceCurrentItem(with: nil)
-        }
+        if case .video(let player) = phase { player.releasePreviewItem() }
+    }
+}
+
+extension AVPlayer {
+    @MainActor func releasePreviewItem() {
+        pause()
+        let asset = currentItem?.asset
+        replaceCurrentItem(with: nil)
+        asset?.cancelLoading()
     }
 }
 

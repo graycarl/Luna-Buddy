@@ -27,7 +27,7 @@ struct BuddyWindow: View {
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification).receive(on: RunLoop.main)) { notification in
             if let root = notification.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL {
-                model.previewVolumeDidUnmount(at: root)
+                model.volumeDidUnmount(at: root)
             }
         }
         .sheet(item: $model.removalPreview) { preview in removalSheet(preview) }
@@ -123,6 +123,14 @@ struct BuddyWindow: View {
                     Text(model.volume?.name ?? "未选择设备").font(.callout.weight(.medium))
                     Text(model.volume?.root.path ?? "使用 USB 连接 Luna 后刷新")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                if model.volume != nil {
+                    Spacer(minLength: 0)
+                    Button(action: model.ejectDevice) { Image(systemName: "eject") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("弹出设备")
+                        .help("弹出设备")
+                        .disabled(!model.canEjectDevice)
                 }
             }
             .padding(9)
@@ -264,7 +272,9 @@ struct BuddyWindow: View {
             ContentUnavailableView("需要重新扫描", systemImage: "arrow.clockwise",
                                    description: Text("扫描成功后才能继续。"))
         } else if let source = model.previewed {
-            MediaPreviewView(source: source, loader: loader) {
+            MediaPreviewView(source: source, loader: loader) { player in
+                model.attachPreviewPlayer(player, to: source)
+            } onVolumeUnavailable: {
                 guard model.previewed == source else { return }
                 model.previewVolumeDidUnmount(at: source.volume.root)
             }
@@ -358,6 +368,7 @@ struct BuddyWindow: View {
                         .buttonStyle(.borderedProminent).disabled(model.volume == nil)
                 case .photos:
                     Button("结束批次") { confirmClose = true }
+                    if !model.connectedToBatch { Button("刷新设备", action: model.refreshDevices) }
                     if let staged = model.stagedURL, FileManager.default.fileExists(atPath: staged.path) {
                         Button("显示待导入目录") { NSWorkspace.shared.open(staged) }
                     }
@@ -376,6 +387,7 @@ struct BuddyWindow: View {
                         Button("查看删除清单…", action: model.previewRemoval)
                             .buttonStyle(.borderedProminent).disabled(!model.connectedToBatch)
                     } else {
+                        if !model.connectedToBatch { Button("刷新设备", action: model.refreshDevices) }
                         Spacer()
                         Button("完成", action: model.close).buttonStyle(.borderedProminent)
                     }
