@@ -162,7 +162,7 @@ struct MediaPreviewTests {
         #expect(model.notice == nil)
         try await waitForIdle(model)
         model.volumeDidUnmount(at: fixture.volume.root) // And can be repeated after the reply.
-        #expect(fixture.ejectRequests == [fixture.volume])
+        #expect(fixture.ejectRequests == [fixture.volume.root])
         #expect(model.volumes == [otherVolume])
         #expect(model.step == .device)
         #expect(model.report == nil && model.previewed == nil && model.selection.isEmpty)
@@ -171,80 +171,42 @@ struct MediaPreviewTests {
         #expect(fixture.engine.store.snapshot().batches.isEmpty)
     }
 
-    @Test(arguments: [false, true]) @MainActor func occupiedDeviceKeepsSelectionUnlessItUnmounted(unmounted: Bool) async throws {
-        let unmount = EjectUnmountNotification()
-        let fixture = try PreviewFixture(eject: .busy, beforeEject: { if unmounted { await unmount.send() } })
+    @Test @MainActor func occupiedDeviceKeepsSelectionForRetry() async throws {
+        let fixture = try PreviewFixture(eject: .busy)
         try fixture.writePhoto("IMG_001.jpg")
         let model = BuddyModel(engine: fixture.engine)
-        unmount.model = model
         model.connect(fixture.volume)
         try await waitForScan(model)
-        let item = try #require(model.report?.candidates.first)
-        model.inspect(item)
-        model.selection = [item.id]
+        model.selection = [try #require(model.report?.candidates.first).id]
         model.ejectDevice()
         try await waitForIdle(model)
-        #expect(fixture.ejectRequests == [fixture.volume])
-        // Even if the mount lookup still reports the old volume, the notification invalidates it.
-        if unmounted {
-            #expect(model.volume == nil && model.chosen.isEmpty && !model.canEjectDevice)
-            #expect(model.error == DeviceEjectError.targetChanged.localizedDescription)
-        } else {
-            #expect(model.volume == fixture.volume && model.chosen == [item])
-            #expect(model.canEjectDevice)
-            #expect(model.error == DeviceEjectError.busy.localizedDescription)
-        }
-        #expect(model.previewed == nil && model.notice == nil)
+        #expect(model.volume == fixture.volume && model.chosen.count == 1)
+        #expect(model.canEjectDevice && model.notice == nil)
+        #expect(model.error?.contains("稍后重试") == true)
     }
 
-    @Test(arguments: [false, true]) @MainActor func unverifiedUnplugNeverSaysItIsSafeToUnplug(diskEjected: Bool) async throws {
-        let fixture = try PreviewFixture(eject: diskEjected ? .unplugUnverified : .partial)
+    @Test @MainActor func unmountWithoutEjectConfirmationDoesNotSayItIsSafeToUnplug() async throws {
+        let fixture = try PreviewFixture(eject: .partial)
         let model = BuddyModel(engine: fixture.engine)
         model.connect(fixture.volume)
         try await waitForScan(model)
         model.ejectDevice()
         try await waitForIdle(model)
-        #expect(fixture.ejectRequests == [fixture.volume])
         #expect(model.step == .device && !model.canEjectDevice)
-        let expected: DeviceEjectError = diskEjected ? .ejectedButUnplugUnverified("test") : .unmountedButNotEjected("test")
-        #expect(model.error == expected.localizedDescription)
-        #expect(model.notice == nil)
+        #expect(model.error?.contains("未确认弹出") == true && model.notice == nil)
     }
 
-    @Test @MainActor func unmountBeforeSubmissionCancelsEjectWithoutTouchingTheDisk() async throws {
+    @Test @MainActor func ejectRevalidatesTheVolumeAtTheSelectedPath() async throws {
         let fixture = try PreviewFixture()
         let model = BuddyModel(engine: fixture.engine)
         model.connect(fixture.volume)
         try await waitForScan(model)
-        model.ejectDevice()
-        model.volumeDidUnmount(at: fixture.volume.root)
-        try await waitForIdle(model)
-        #expect(fixture.ejectRequests.isEmpty)
-        #expect(model.step == .device && model.notice == nil)
-    }
-
-    @Test func unmountDuringDevicePreflightInvalidatesThePendingSubmission() async throws {
-        let fixture = try PreviewFixture()
-        let request = DeviceEjectRequest()
-        let device = DeviceService(volumeLookup: {
-            request.invalidateBeforeUnmount()
-            return [fixture.volume]
-        }, eject: { _ in Issue.record("An invalidated eject request reached submission") })
-        await #expect(throws: DeviceEjectError.self) { try await device.eject(fixture.volume, request: request) }
-    }
-
-    @Test(arguments: [false, true]) @MainActor func staleMountCannotEjectANewConnection(sameCamera: Bool) async throws {
-        let fixture = try PreviewFixture()
-        let model = BuddyModel(engine: fixture.engine)
-        model.connect(fixture.volume)
-        try await waitForScan(model)
-        let newID = sameCamera ? fixture.volume.id : "replacement"
-        fixture.setMounts([LunaVolume(id: newID, root: fixture.volume.root, name: fixture.volume.name, mountIdentity: 2)])
+        fixture.setMounts([LunaVolume(id: "replacement", root: fixture.volume.root, name: fixture.volume.name)])
         model.ejectDevice()
         try await waitForIdle(model)
         #expect(fixture.ejectRequests.isEmpty)
         #expect(model.step == .device && model.notice == nil)
-        #expect(model.error == DeviceEjectError.targetChanged.localizedDescription)
+        #expect(model.error != nil)
     }
 
     @Test @MainActor func ejectKeepsPreparedWorkAndOnlyTheMatchingLunaReconnects() async throws {
@@ -281,27 +243,7 @@ struct MediaPreviewTests {
         #expect(model.connectedToBatch && model.volume == remounted)
         model.close()
         #expect(model.batch == nil)
-        #expect(fixture.ejectRequests == [fixture.volume])
-    }
-
-    @Test @MainActor func drainTimeoutDoesNotForgetAnUnfinishedReadOrAdmitNewWork() async throws {
-        let reads = MediaPreviewReads()
-        var finishRead: CheckedContinuation<Void, Never>?
-        let reading = Task { await reads.perform { await withCheckedContinuation { finishRead = $0 } } }
-        defer { finishRead?.resume() }
-        try await waitUntil { finishRead != nil }
-        #expect(!(await reads.pauseAndDrain(timeout: .zero)))
-        var entered = false
-        await reads.perform { entered = true }
-        #expect(!entered)
-        reads.resume()
-        #expect(!(await reads.pauseAndDrain(timeout: .zero)))
-        reads.resume()
-        finishRead?.resume()
-        finishRead = nil
-        await reading.value
-        #expect(await reads.pauseAndDrain(timeout: .zero))
-        reads.resume()
+        #expect(fixture.ejectRequests == [fixture.volume.root])
     }
 
     @Test func photoAppliesOrientationAndThumbnailDoesNotWriteOriginal() async throws {
@@ -482,7 +424,7 @@ struct MediaPreviewTests {
 }
 
 private final class PreviewFixture: Sendable {
-    enum EjectOutcome: Sendable { case success, busy, partial, unplugUnverified }
+    enum EjectOutcome: Sendable { case success, busy, partial }
 
     let root: URL
     let volume: LunaVolume
@@ -490,7 +432,7 @@ private final class PreviewFixture: Sendable {
     private let mounted: Mounts
 
     private final class Mounts: Sendable {
-        let requests = Mutex<[LunaVolume]>([])
+        let requests = Mutex<[URL]>([])
         let state: Mutex<(volumes: [LunaVolume], remaining: Int?, failure: DeviceError?)>
         init(_ volume: LunaVolume) { state = Mutex(([volume], nil, nil)) }
 
@@ -514,29 +456,28 @@ private final class PreviewFixture: Sendable {
         let mount = root.appendingPathComponent("CameraMount", isDirectory: true)
         try FileManager.default.createDirectory(at: mount.appendingPathComponent(DeviceService.cameraPath, isDirectory: true),
                                                  withIntermediateDirectories: true)
-        let volume = LunaVolume(id: "preview-fixture", root: mount, name: "Fixture Luna", mountIdentity: 1)
+        let volume = LunaVolume(id: "preview-fixture", root: mount, name: "Fixture Luna")
         self.volume = volume
         let mounted = Mounts(volume)
         self.mounted = mounted
         let device = DeviceService(volumeLookup: mounted.lookup, eject: { target in
             mounted.requests.withLock { $0.append(target) }
             await beforeEject()
-            if eject == .busy { throw DeviceEjectError.busy }
-            mounted.state.withLock { $0.volumes.removeAll { $0 == target } }
-            if eject == .partial { throw DeviceEjectError.unmountedButNotEjected("test") }
-            if eject == .unplugUnverified { throw DeviceEjectError.ejectedButUnplugUnverified("test") }
+            if eject == .busy { throw POSIXError(.EBUSY) }
+            mounted.state.withLock { $0.volumes.removeAll { $0.root == target } }
+            if eject == .partial { throw POSIXError(.EIO) }
         })
         engine = WorkflowEngine(store: try LedgerStore(root: root.appendingPathComponent("State")), device: device)
     }
 
-    var ejectRequests: [LunaVolume] { mounted.requests.withLock { $0 } }
+    var ejectRequests: [URL] { mounted.requests.withLock { $0 } }
 
     func setMounts(_ volumes: [LunaVolume]) { mounted.state.withLock { $0 = (volumes, nil, nil) } }
 
     func remount() throws -> LunaVolume {
         let moved = root.appendingPathComponent("CameraMount-2", isDirectory: true)
         try FileManager.default.moveItem(at: volume.root, to: moved)
-        let current = LunaVolume(id: volume.id, root: moved, name: volume.name, mountIdentity: 2)
+        let current = LunaVolume(id: volume.id, root: moved, name: volume.name)
         setMounts([current])
         return current
     }

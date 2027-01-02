@@ -5,7 +5,6 @@ struct MediaThumbnailView: View {
     let kind: MediaKind
     let source: MediaPreviewSource?
     let loader: MediaPreviewLoader
-    let reads: MediaPreviewReads
     @State private var image: CGImage?
 
     var body: some View {
@@ -23,11 +22,9 @@ struct MediaThumbnailView: View {
         .task(id: source) {
             image = nil
             guard let source else { return }
-            await reads.perform {
-                guard let thumbnail = try? await MediaThumbnailQueue.shared.image(for: source, using: loader),
-                      !Task.isCancelled else { return }
-                image = thumbnail
-            }
+            guard let thumbnail = try? await MediaThumbnailQueue.shared.image(for: source, using: loader),
+                  !Task.isCancelled else { return }
+            image = thumbnail
         }
         .onDisappear { image = nil }
     }
@@ -37,7 +34,7 @@ struct MediaThumbnailView: View {
 struct MediaPreviewView: View {
     let source: MediaPreviewSource
     let loader: MediaPreviewLoader
-    let reads: MediaPreviewReads
+    let attachPlayer: (AVPlayer) -> Bool
     let onVolumeUnavailable: () -> Void
 
     private enum Phase {
@@ -68,7 +65,7 @@ struct MediaPreviewView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .task { await reads.perform { await loadAndMonitor() } }
+        .task { await loadAndMonitor() }
         .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification).receive(on: RunLoop.main)) { note in
             if case .video(let player) = phase, let item = note.object as? AVPlayerItem, player.currentItem === item {
                 showFailure(PreviewError.unplayableVideo)
@@ -78,8 +75,6 @@ struct MediaPreviewView: View {
     }
 
     private func loadAndMonitor() async {
-        // The read tracker waits for this cleanup before allowing a system eject.
-        defer { stopVideo() }
         phase = .loading
         do {
             switch source.item.kind {
@@ -90,7 +85,12 @@ struct MediaPreviewView: View {
             case .video:
                 let asset = try await loader.video(source)
                 try Task.checkCancellation()
-                phase = .video(AVPlayer(playerItem: AVPlayerItem(asset: asset)))
+                let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                guard attachPlayer(player) else {
+                    player.releasePreviewItem()
+                    return
+                }
+                phase = .video(player)
             }
         } catch {
             guard !Task.isCancelled else { return }
@@ -132,12 +132,16 @@ struct MediaPreviewView: View {
     }
 
     private func stopVideo() {
-        if case .video(let player) = phase {
-            player.pause()
-            let asset = player.currentItem?.asset
-            player.replaceCurrentItem(with: nil)
-            asset?.cancelLoading()
-        }
+        if case .video(let player) = phase { player.releasePreviewItem() }
+    }
+}
+
+extension AVPlayer {
+    @MainActor func releasePreviewItem() {
+        pause()
+        let asset = currentItem?.asset
+        replaceCurrentItem(with: nil)
+        asset?.cancelLoading()
     }
 }
 

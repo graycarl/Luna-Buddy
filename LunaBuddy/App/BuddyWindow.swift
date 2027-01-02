@@ -124,7 +124,7 @@ struct BuddyWindow: View {
                     Text(model.volume?.root.path ?? "使用 USB 连接 Luna 后刷新")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
-                if model.ejectTarget != nil {
+                if model.volume != nil {
                     Spacer(minLength: 0)
                     Button(action: model.ejectDevice) { Image(systemName: "eject") }
                         .buttonStyle(.borderless)
@@ -236,8 +236,7 @@ struct BuddyWindow: View {
                                 .labelsHidden().toggleStyle(.checkbox)
                             Button { model.inspect(item) } label: {
                                 HStack(spacing: 6) {
-                                    MediaThumbnailView(kind: item.kind, source: source, loader: loader, reads: model.previewReads)
-                                        .id(source)
+                                    MediaThumbnailView(kind: item.kind, source: source, loader: loader).id(source)
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(item.source.name).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
                                         Text(bytes(item.source.size)).font(.caption2).foregroundStyle(.secondary)
@@ -273,7 +272,9 @@ struct BuddyWindow: View {
             ContentUnavailableView("需要重新扫描", systemImage: "arrow.clockwise",
                                    description: Text("扫描成功后才能继续。"))
         } else if let source = model.previewed {
-            MediaPreviewView(source: source, loader: loader, reads: model.previewReads) {
+            MediaPreviewView(source: source, loader: loader) { player in
+                model.attachPreviewPlayer(player, to: source)
+            } onVolumeUnavailable: {
                 guard model.previewed == source else { return }
                 model.previewVolumeDidUnmount(at: source.volume.root)
             }

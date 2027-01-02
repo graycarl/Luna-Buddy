@@ -1,84 +1,39 @@
+import AppKit
 import CryptoKit
 import Darwin
 import Foundation
-import Synchronization
-
-/// A single-use fence between mount notifications and the unmount submission.
-final class DeviceEjectRequest: Sendable {
-    private enum State { case pending, invalidated, submitted }
-    private let state = Mutex<State>(.pending)
-
-    func invalidateBeforeUnmount() {
-        state.withLock {
-            if case .pending = $0 { $0 = .invalidated }
-        }
-    }
-
-    func submitUnmount(_ submit: () -> Void = {}) -> Bool {
-        state.withLock {
-            guard case .pending = $0 else { return false }
-            $0 = .submitted
-            submit()
-            return true
-        }
-    }
-}
 
 struct DeviceService: Sendable {
     static let cameraComponents = ["DCIM", "Camera01"]
     static let cameraPath = cameraComponents.joined(separator: "/")
     private let volumeLookup: @Sendable () throws -> [LunaVolume]
-    private let ejectVolume: @Sendable (LunaVolume, DeviceEjectRequest) async throws -> Void
+    private let ejectVolume: @Sendable (URL) async throws -> Void
 
     init() {
-        volumeLookup = LunaMountLookup.mountedVolumes
-        // The real eject operation validates its own mount snapshot and retains
-        // the exact Disk Arbitration object from that validation.
-        ejectVolume = LunaMountLookup.eject
+        self.init(volumeLookup: LunaMountLookup.mountedVolumes, eject: { url in
+            try NSWorkspace.shared.unmountAndEjectDevice(at: url)
+        })
     }
 
-    /// Supply the current mounted-volume identities for filesystem-only tests.
-    /// A service with injected mounts never defaults to real eject.
-    init(volumeLookup: @escaping @Sendable () throws -> [LunaVolume]) {
-        self.init(volumeLookup: volumeLookup, eject: { _ in throw DeviceEjectError.unavailable })
-    }
-
-    init(
-        volumeLookup: @escaping @Sendable () throws -> [LunaVolume],
-        eject: @escaping @Sendable (LunaVolume) async throws -> Void
-    ) {
+    /// Filesystem fixtures never use the system eject implementation.
+    init(volumeLookup: @escaping @Sendable () throws -> [LunaVolume],
+         eject: @escaping @Sendable (URL) async throws -> Void = { _ in throw CocoaError(.featureUnsupported) }) {
         self.volumeLookup = volumeLookup
-        ejectVolume = { volume, request in
-            let mounted = try volumeLookup()
-            guard let index = Self.exactMountIndex(for: volume, in: mounted) else {
-                throw DeviceEjectError.targetChanged
-            }
-            try Task.checkCancellation()
-            guard request.submitUnmount() else { throw DeviceEjectError.targetChanged }
-            try await eject(mounted[index])
-        }
+        ejectVolume = eject
     }
 
-    @concurrent func eject(_ volume: LunaVolume, request: DeviceEjectRequest = DeviceEjectRequest()) async throws {
-        try Task.checkCancellation()
-        try await ejectVolume(volume, request)
+    @concurrent func eject(_ volume: LunaVolume) async throws {
+        let current = try checkedMount(for: volume)
+        try await ejectVolume(current.root)
     }
 
-    /// Unlike discovery, this deliberately does not read the camera directory.
     @concurrent func isMounted(_ volume: LunaVolume) async throws -> Bool {
-        try Self.exactMountIndex(for: volume, in: volumeLookup()) != nil
-    }
-
-    static func exactMountIndex(for target: LunaVolume, in mounted: [LunaVolume]) -> Int? {
-        guard !target.id.isEmpty, target.root.isFileURL, (target.root.host ?? "").isEmpty else { return nil }
-        let identityMatches = mounted.indices.filter { mounted[$0].id.utf8.elementsEqual(target.id.utf8) }
-        let pathMatches = mounted.indices.filter { mounted[$0].root.path.utf8.elementsEqual(target.root.path.utf8) }
-        // Production volumes carry an IOMedia ID; only injected fixtures can
-        // match with nil on both sides.
-        guard identityMatches.count == 1, pathMatches == identityMatches, let index = identityMatches.first,
-              mounted[index].mountIdentity == target.mountIdentity,
-              mounted[index].root.isFileURL, (mounted[index].root.host ?? "").isEmpty else { return nil }
-        return index
+        do {
+            _ = try checkedMount(for: volume)
+            return true
+        } catch DeviceError.volumeChanged {
+            return false
+        }
     }
 
     func discover() throws -> [LunaVolume] {
@@ -178,15 +133,19 @@ struct DeviceService: Sendable {
         }
     }
 
-    private func checkedCamera(for volume: LunaVolume) throws -> CameraDirectory {
+    private func checkedMount(for volume: LunaVolume) throws -> LunaVolume {
         let matches = try volumeLookup().filter { $0.id == volume.id }
         guard !volume.id.isEmpty, matches.count == 1, let match = matches.first,
               volume.root.isFileURL, (volume.root.host ?? "").isEmpty,
               match.root.path.utf8.elementsEqual(volume.root.path.utf8) else {
             throw DeviceError.volumeChanged(volume.name)
         }
+        return match
+    }
+
+    private func checkedCamera(for volume: LunaVolume) throws -> CameraDirectory {
         // Open the lookup's root; do not trust a caller-supplied volume URL.
-        return try CameraDirectory(root: match.root)
+        return try CameraDirectory(root: checkedMount(for: volume).root)
     }
 
     private func recheck(_ camera: CameraDirectory, on volume: LunaVolume) throws -> CameraDirectory {
@@ -319,32 +278,6 @@ struct DeviceService: Sendable {
             }
         }
         return result
-    }
-}
-
-enum DeviceEjectError: LocalizedError {
-    case unavailable
-    case targetChanged
-    case unsafeWholeDisk
-    case otherMountedVolumes
-    case busy
-    case unmountFailed(String)
-    case unmountedButNotEjected(String)
-    case ejectedButUnplugUnverified(String)
-
-    var errorDescription: String? {
-        switch self {
-        case .unavailable: return "此设备不支持弹出。"
-        case .targetChanged: return "所选 Luna 已断开或挂载位置已变化，请刷新设备。"
-        case .unsafeWholeDisk: return "无法确认只会影响所选 Luna，未弹出设备。"
-        case .otherMountedVolumes: return "Luna 上还有其他已挂载的卷，请先卸载它们再重试。"
-        case .busy: return "Luna 正被占用。请关闭 Finder 预览或正在使用它的其他应用，再重试。"
-        case .unmountFailed(let reason): return "未能卸载 Luna：\(reason)"
-        case .unmountedButNotEjected(let reason):
-            return "Luna 已卸载，但 macOS 未确认安全弹出（\(reason)）。若仍连接，请在「磁盘工具」弹出，或重新装载后回到 App 刷新设备。"
-        case .ejectedButUnplugUnverified(let reason):
-            return "macOS 已弹出所选磁盘，但无法确认可以安全拔下 USB（\(reason)）。请在「磁盘工具」检查 Luna 上是否还有已挂载的卷。"
-        }
     }
 }
 

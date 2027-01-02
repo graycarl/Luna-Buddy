@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 
@@ -36,11 +37,10 @@ final class BuddyModel {
     private(set) var progress: Double?
     private(set) var activity = ""
     private(set) var reviewSelection = false
-    @ObservationIgnored let previewReads = MediaPreviewReads()
+    @ObservationIgnored private weak var previewPlayer: AVPlayer?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var operation: UUID?
-    @ObservationIgnored private var ejecting: (target: LunaVolume, request: DeviceEjectRequest)?
-    @ObservationIgnored private var sawEjectUnmount = false
+    @ObservationIgnored private var unmountGeneration = 0
 
     init() {
         // Hosted integration tests use isolated ledgers under the project fixture root.
@@ -80,8 +80,7 @@ final class BuddyModel {
 
     var previewLoader: MediaPreviewLoader? { engine.map { MediaPreviewLoader(device: $0.device) } }
     var canReviewSelection: Bool { !busy && !needsRescan && !chosen.isEmpty }
-    var ejectTarget: LunaVolume? { batch == nil && previewVolumeUnavailable ? nil : volume }
-    var canEjectDevice: Bool { engine != nil && ejectTarget != nil && !busy && removalPreview == nil }
+    var canEjectDevice: Bool { engine != nil && volume != nil && !busy && removalPreview == nil }
 
     func previewSource(for item: ScannedMedia) -> MediaPreviewSource? {
         guard let volume, !needsRescan, !busy, step == .scan else { return nil }
@@ -91,6 +90,13 @@ final class BuddyModel {
     func inspect(_ item: ScannedMedia) {
         guard report?.candidates.contains(item) == true else { return }
         previewed = previewSource(for: item)
+    }
+
+    func attachPreviewPlayer(_ player: AVPlayer, to source: MediaPreviewSource) -> Bool {
+        guard !busy, previewed == source else { return false }
+        previewPlayer?.releasePreviewItem()
+        previewPlayer = player
+        return true
     }
 
     func previewVolumeDidUnmount(at root: URL) {
@@ -103,12 +109,7 @@ final class BuddyModel {
     }
 
     func volumeDidUnmount(at root: URL) {
-        if let ejecting, sameMount(ejecting.target.root, root) {
-            // Before submission this invalidates the request; after submission only the system reply determines success.
-            ejecting.request.invalidateBeforeUnmount()
-            sawEjectUnmount = true
-            return
-        }
+        unmountGeneration &+= 1
         volumes.removeAll { sameMount($0.root, root) }
         guard let volume, sameMount(volume.root, root) else { return }
         if batch == nil {
@@ -120,61 +121,36 @@ final class BuddyModel {
     }
 
     func ejectDevice() {
-        guard canEjectDevice, let target = ejectTarget else { return }
-        let request = DeviceEjectRequest()
+        guard canEjectDevice, let target = volume else { return }
+        // Release playback now; macOS can decline eject if a transient preview read is still finishing.
+        previewPlayer?.releasePreviewItem()
         previewed = nil
-        ejecting = (target, request)
-        sawEjectUnmount = false
         run("正在安全弹出设备…") { model, engine in
-            defer {
-                model.previewReads.resume()
-                model.ejecting = nil
-                model.sawEjectUnmount = false
-            }
-            guard await model.previewReads.pauseAndDrain() else {
-                if await model.invalidateEjectTargetIfNeeded(target, device: engine.device) {
-                    throw DeviceEjectError.targetChanged
-                }
-                model.error = "设备预览仍在释放，请稍后重试弹出。"
-                return
-            }
-            guard !model.sawEjectUnmount else {
-                model.clearEjectTarget(target)
-                throw DeviceEjectError.targetChanged
-            }
             do {
-                try await engine.device.eject(target, request: request)
+                try await engine.device.eject(target)
+                model.clearEjectTarget(target)
+                model.notice = "设备已安全弹出，可以拔下 USB。"
             } catch {
-                let targetInvalid = switch error as? DeviceEjectError {
-                case .targetChanged, .unmountedButNotEjected, .ejectedButUnplugUnverified: true
-                default: false
+                let mounted = try? await engine.device.isMounted(target)
+                if mounted == false || model.volume == nil {
+                    model.clearEjectTarget(target)
+                    model.error = "Luna 已断开或卸载，但 macOS 未确认弹出。若设备仍连接，请在「磁盘工具」检查。"
+                } else {
+                    model.error = "未能弹出 Luna：\(error.localizedDescription) 请稍后重试；也可关闭占用设备的 Finder 预览或其他应用。"
                 }
-                let invalidated = await model.invalidateEjectTargetIfNeeded(target, device: engine.device,
-                                                                            knownUnavailable: targetInvalid)
-                throw invalidated && !targetInvalid ? DeviceEjectError.targetChanged : error
             }
-            model.clearEjectTarget(target)
-            model.notice = "设备已安全弹出，可以拔下 USB。"
         }
-    }
-
-    private func invalidateEjectTargetIfNeeded(_ target: LunaVolume, device: DeviceService,
-                                               knownUnavailable: Bool = false) async -> Bool {
-        if !knownUnavailable && !sawEjectUnmount {
-            let mounted = try? await device.isMounted(target)
-            // An unmount arriving during the lookup supersedes even a positive mount snapshot.
-            guard mounted == false || sawEjectUnmount else { return false }
-        }
-        clearEjectTarget(target)
-        return true
     }
 
     private func clearEjectTarget(_ target: LunaVolume) {
-        volumes.removeAll { sameConnection($0, target) }
-        guard let volume, sameConnection(volume, target) else { return }
-        self.volume = nil
-        previewed = nil
+        volumes.removeAll { $0 == target }
+        if volume == target { clearSelection() }
+    }
+
+    private func clearSelection() {
+        volume = nil
         report = nil
+        previewed = nil
         selection = []
         reviewSelection = false
         previewVolumeUnavailable = false
@@ -183,17 +159,18 @@ final class BuddyModel {
         scanID = UUID()
     }
 
-    private func sameConnection(_ lhs: LunaVolume, _ rhs: LunaVolume) -> Bool {
-        lhs.id == rhs.id && lhs.mountIdentity == rhs.mountIdentity && sameMount(lhs.root, rhs.root)
-    }
-
     private func sameMount(_ lhs: URL, _ rhs: URL) -> Bool {
         lhs.standardizedFileURL.path.utf8.elementsEqual(rhs.standardizedFileURL.path.utf8)
     }
 
     func refreshDevices() {
+        let generation = unmountGeneration
         run("正在检查 USB 设备…") { model, engine in
             let found = try await engine.discover()
+            guard model.unmountGeneration == generation else {
+                model.notice = "刷新期间设备连接有变化，请再刷新一次。"
+                return
+            }
             model.volumes = found
             let oldID = model.batch?.volumeID ?? model.volume?.id
             model.volume = found.first { $0.id == oldID }
@@ -217,11 +194,7 @@ final class BuddyModel {
 
     func disconnectSelection() {
         guard !busy, batch == nil else { return }
-        volume = nil
-        report = nil
-        previewed = nil
-        selection = []
-        reviewSelection = false
+        clearSelection()
         refreshDevices()
     }
 

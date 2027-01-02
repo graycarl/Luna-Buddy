@@ -65,53 +65,6 @@ struct MediaPreviewLoader: Sendable {
     }
 }
 
-/// Owns all device preview work for one window, including the focused player's lifetime.
-@MainActor
-final class MediaPreviewReads {
-    private var reads: [UUID: Task<Void, Never>] = [:]
-    private var paused = false
-    private var drained: AsyncStream<Void>.Continuation?
-
-    func perform(_ operation: @escaping @MainActor () async -> Void) async {
-        guard !paused, !Task.isCancelled else { return }
-        let id = UUID()
-        let task = Task {
-            if !Task.isCancelled { await operation() }
-            reads.removeValue(forKey: id)
-            if reads.isEmpty { drained?.yield(()) }
-        }
-        reads[id] = task
-        await withTaskCancellationHandler {
-            await task.value
-        } onCancel: {
-            task.cancel()
-        }
-    }
-
-    /// Prevent new work until the eject request finishes, even when draining times out.
-    func pauseAndDrain(timeout: Duration = .seconds(3)) async -> Bool {
-        precondition(!paused)
-        paused = true
-        guard !reads.isEmpty else { return true }
-        let (stream, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
-        drained = continuation
-        for task in reads.values { task.cancel() }
-        let deadline = Task {
-            do { try await Task.sleep(for: timeout) } catch { return }
-            continuation.finish()
-        }
-        defer {
-            deadline.cancel()
-            continuation.finish()
-            drained = nil
-        }
-        var iterator = stream.makeAsyncIterator()
-        return await iterator.next(isolation: MainActor.shared) != nil
-    }
-
-    func resume() { paused = false }
-}
-
 /// Serializes submitting and cancelling the single AVFoundation frame request.
 private final class VideoCover: Sendable {
     private struct State {
